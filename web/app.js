@@ -732,9 +732,9 @@ function boatLine(m, i, boats, launchIn) {
 
 function renderMachines(map, mach, idle, tick, boats) {
   $("machines").innerHTML = map.machines.map((m, i) => {
-    // Nothing is ever "in process" at a source or a sink, so the idle counter
-    // never advances for them and a utilisation figure would read a
-    // meaningless 100%.
+    // Sources and sinks are bookkeeping rather than tools, so the core keeps
+    // no idle time for them and a utilisation figure would read a
+    // meaningless 100%. Same rule as `Machine::is_virtual`.
     const virtual = m.kind === "source" || m.kind === "sink";
     const util = virtual || !tick ? null : 1 - idle[i] / tick;
     return `<li class="static">

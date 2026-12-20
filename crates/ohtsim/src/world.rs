@@ -265,14 +265,17 @@ impl World {
                 self.load_boat(m_id, now);
             }
 
-            // Starvation signal.
-            let m = &self.machines[m_id];
-            let starved = m.in_process.is_empty() && !m.is_terminal();
+            // Idle time and the starvation signal. They differ on purpose:
+            // idle time is the utilisation metric, so it counts every real
+            // tool, test included; starvation is what dispatch scores
+            // against, and a terminal tool is left out of it (`is_terminal`).
+            let m = &mut self.machines[m_id];
+            let idle = m.in_process.is_empty();
+            let starved = idle && !m.is_terminal();
             let decay = 0.99f32;
-            let s = m.starvation * decay + if starved { 1.0 - decay } else { 0.0 };
-            self.machines[m_id].starvation = s;
-            if starved {
-                self.machines[m_id].idle_ticks += 1;
+            m.starvation = m.starvation * decay + if starved { 1.0 - decay } else { 0.0 };
+            m.idle_streak = if idle { m.idle_streak + 1 } else { 0 };
+            if idle && !m.is_virtual() {
                 self.metrics.machine_idle_ticks[m_id] += 1;
             }
         }
@@ -490,7 +493,7 @@ impl World {
                 Trigger::StarvationAbove { kind, ticks } => self
                     .machines
                     .iter()
-                    .any(|m| &m.kind == kind && m.idle_ticks >= *ticks),
+                    .any(|m| &m.kind == kind && m.idle_streak >= *ticks),
                 Trigger::BacklogAbove { n } => self.pending.len() > *n,
             };
             if hit {

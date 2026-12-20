@@ -67,8 +67,10 @@ pub struct Machine {
     /// Batch tools only: when the oldest lot in `staged` was taken in. The
     /// launch timer runs from here.
     pub boat_opened: u64,
-    /// Ticks spent with no work available, cumulative. Reported as a metric.
-    pub idle_ticks: u64,
+    /// Consecutive ticks with nothing in process, up to and including this
+    /// one. What a `starvation_above` trigger reads; the cumulative figure
+    /// lives in `Metrics::machine_idle_ticks`.
+    pub idle_streak: u64,
     /// Exponentially-weighted recent idleness in [0,1]. This is what dispatch
     /// scores against — cumulative idleness would keep rewarding a tool long
     /// after it stopped being hungry.
@@ -97,6 +99,13 @@ impl Machine {
 
     pub fn is_source(&self) -> bool {
         self.kind == "source"
+    }
+
+    /// Source and sink are bookkeeping rather than tools: one holds lots
+    /// before they enter the fab, the other retires them. Neither has a
+    /// utilisation worth reporting, so neither accrues idle time.
+    pub fn is_virtual(&self) -> bool {
+        self.kind == "source" || self.kind == "sink"
     }
 
     /// Nothing leaves a terminal tool: a lot that finishes there is done. The

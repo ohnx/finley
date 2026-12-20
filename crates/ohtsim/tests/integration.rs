@@ -463,3 +463,34 @@ fn a_longer_boat_timer_fills_boats() {
         "waiting 480 ticks filled boats to {patient:.2}, launching at once to {greedy:.2}"
     );
 }
+
+/// `starvation_above` means idle for that many ticks *in a row*. It used to
+/// read the cumulative idle count, which only grows, so the first time it
+/// fired it stayed on for the rest of the run. It has to let go once the tool
+/// gets work again, or it is not a trigger, just a delayed switch.
+#[test]
+fn a_starvation_trigger_lets_go_when_the_tool_is_fed() {
+    use ohtsim::policy::Trigger;
+    let (m, s, mut p) = fixtures("starvation_biased");
+    p.profiles[0].trigger = Trigger::StarvationAbove {
+        kind: "metro".into(),
+        ticks: 50,
+    };
+    let mut w = World::new(m, s, p);
+    let (mut on, mut released) = (0, 0);
+    let mut was_on = false;
+    for _ in 0..20_000 {
+        w.tick();
+        let hungry = w
+            .machines
+            .iter()
+            .any(|m| m.kind == "metro" && m.idle_streak >= 50);
+        let now_on = w.active_profile == 0;
+        assert_eq!(now_on, hungry, "tick {}", w.tick_count);
+        on += now_on as u32;
+        released += (was_on && !now_on) as u32;
+        was_on = now_on;
+    }
+    assert!(on > 0, "metro was never idle for 50 ticks in a row");
+    assert!(released > 0, "the trigger fired and never let go");
+}

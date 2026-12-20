@@ -107,8 +107,13 @@ impl Sim {
         self.refresh_ports();
 
         self.machine_idle.clear();
-        self.machine_idle
-            .extend(self.world.machines.iter().map(|m| m.idle_ticks as u32));
+        self.machine_idle.extend(
+            self.world
+                .metrics
+                .machine_idle_ticks
+                .iter()
+                .map(|&t| t as u32),
+        );
 
         let now = self.world.tick_count;
         let max_wait = self.world.policy.batch.max_wait as u64;

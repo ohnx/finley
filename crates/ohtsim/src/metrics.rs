@@ -18,7 +18,8 @@ pub struct Metrics {
     cycle_total: u64,
     pub vehicle_busy_ticks: u64,
     pub vehicle_tick_capacity: u64,
-    /// Per machine: ticks with nothing to work on.
+    /// Per machine: ticks with nothing in process. Source and sink accrue
+    /// none (`Machine::is_virtual`).
     pub machine_idle_ticks: Vec<u64>,
     pub machine_names: Vec<String>,
     pub deadlock_events: u64,
@@ -153,6 +154,13 @@ impl Metrics {
             "mean backlog         {:.2} jobs\n",
             self.mean_backlog()
         ));
+        if self.boats_launched > 0 {
+            s.push_str(&format!(
+                "boat fill (mean)     {:.2} lots over {} boats\n",
+                self.mean_boat_fill(),
+                self.boats_launched
+            ));
+        }
         s.push_str(&format!("cycles rotated       {}\n", self.cycles_rotated));
         s.push_str(&format!("deadlock events      {}\n", self.deadlock_events));
         s.push_str(&format!(

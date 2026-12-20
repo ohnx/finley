@@ -162,7 +162,7 @@ pub fn load_map(src: &str) -> Result<MapConfig, String> {
             in_process: Vec::new(),
             staged: Vec::new(),
             boat_opened: 0,
-            idle_ticks: 0,
+            idle_streak: 0,
             starvation: 0.0,
         });
     }
