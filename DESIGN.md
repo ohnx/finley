@@ -616,25 +616,34 @@ time. Read the deadlock column before the throughput column.
 
 Throughput swing across each knob's whole range, at three fleet sizes:
 
-| knob | 18 veh | 22 veh | 30 veh | |
-|---|---|---|---|---|
-| `idle.mode` | 0.81 | 2.43 | 2.52 | `StayPut`; completes *nothing* at 22 and 30 |
-| `dispatch.travel_to_pickup` | 0.84 | 0.96 | 1.05 | all of it at 0, which also wedges a seed |
-| `dispatch.dest_congestion` | 0.12 | 0.81 | 0.12 | the 22-vehicle figure is one wedged seed, not a slope |
-| `dispatch.steps_remaining` | 0.08 | 0.04 | 0.86 | ditto, at −4 |
-| `route.curve` | 0.05 | 0.07 | 0.08 | monotonic; lower is better |
-| `route.congestion` | 0.05 | 0.05 | 0.07 | monotonic; *higher* is better |
-| `dispatch.dest_queue` | 0.06 | 0.05 | 0.04 | only 64 hurts |
-| `dispatch.lot_wait` | 0.04 | 0.01 | 0.01 | |
-| `dispatch.dest_starvation` | 0.03 | 0.01 | 0.02 | |
-| `dispatch.lot_priority` | 0.02 | 0.01 | 0.01 | |
-| `congestion_decay` | 0.00 | 0.01 | 0.01 | |
-| `idle.dwell_before_move` | 0.00 | 0.00 | 0.00 | bit-identical runs |
+| knob | 18 veh | 22 veh | 30 veh | 30 + boats | |
+|---|---|---|---|---|---|
+| `idle.mode` | 0.81 | 2.43 | 2.52 | 2.39 | `StayPut`; completes *nothing* at 22 and 30 |
+| `dispatch.travel_to_pickup` | 0.84 | 0.96 | 1.05 | 1.33 | all of it at 0, which also wedges seeds |
+| `dispatch.dest_congestion` | 0.12 | 0.81 | 0.12 | 0.12 | the 22-vehicle figure is one wedged seed, not a slope |
+| `dispatch.steps_remaining` | 0.08 | 0.04 | 0.86 | 0.03 | ditto at 30, at −4 |
+| `route.curve` | 0.05 | 0.07 | 0.08 | 0.08 | monotonic; lower is better |
+| `route.congestion` | 0.05 | 0.05 | 0.07 | 0.06 | monotonic; *higher* is better |
+| `dispatch.dest_queue` | 0.06 | 0.05 | 0.04 | 0.04 | only 64 hurts |
+| `dispatch.lot_wait` | 0.04 | 0.01 | 0.01 | 0.02 | |
+| `dispatch.dest_starvation` | 0.03 | 0.01 | 0.02 | 0.02 | |
+| `dispatch.lot_priority` | 0.02 | 0.01 | 0.01 | 0.01 | |
+| `congestion_decay` | 0.00 | 0.01 | 0.01 | 0.00 | |
+| `idle.dwell_before_move` | 0.00 | 0.00 | 0.00 | 0.00 | see below |
+| `batch.max_wait` | | | | 0.10 | all of it a loss; see "The batch furnace" |
 
 Every large number is a collapse or a deadlock, not a tuning gain. Strip those
 out and the whole configuration space is worth **5%**: `dest_congestion = 0`
 costs 5% at every fleet size, `dest_queue = 64` and `route.curve = 8` cost 2-3%
 each, and nothing else clears twice the noise.
+
+The last column is the same sweep after the batch furnace landed — 400 000
+ticks, four seeds, the 69-move recipe, baseline 2.39 — run to see whether
+batching gave the weights anything to say. It did not. The ranking is the same
+and so is the 5%. `steps_remaining` lost its wedged seed and shows its real
+effect, which is small and one-sided: favouring lots early in the flow (−1,
+−4) costs about 1%, favouring nearly-finished ones does nothing. `dest_queue`,
+the knob batching was supposed to wake up, moved exactly as little as before.
 
 ### Why: the transport problem is nearly convex
 
@@ -679,8 +688,11 @@ rather than "does nothing".
 `idle.dwell_before_move` deserves a note: it is not dead code, it is dead under
 `NearestPark`. A parked vehicle's own spur is always among its targets, so it
 never decides to move and the dwell timer never gates anything, which is why its
-runs come out bit-identical. Under `Preposition` it is live — on the demo map,
-8.54 down to 8.48 across the range.
+runs come out identical in throughput and cycle time. Vehicle utilisation does
+move with it (67.7% at 0, 75.0% at 100), and that is a measurement wart rather
+than behaviour: a vehicle that has reached its spur stays `Repositioning` until
+its dwell runs out, and the busy count reads that as work. Under `Preposition`
+the timer is live — on the demo map, 8.54 down to 8.48 across the range.
 
 ## The batch furnace
 
@@ -774,6 +786,14 @@ part-full boat as a queue. Swept from 0 to 32 at waits of 60 and 240 it moved
 throughput by less than 0.01 everywhere, and it was removed — with two
 furnaces, dispatch almost never has two loading boats to choose between.
 
+That is also why batching did nothing for the rest of the weights (the last
+column of the sweep table above). `dest_queue` still counts a filling boat as
+queue, so it steers lots *away* from the furnace with the fuller boat, which is
+the opposite of what batching wants, and even that does not register: a boat
+fills from arrivals while the tube runs, and the other furnace is rarely
+loading at the same moment. The mechanic is real on the map and visible in the
+UI; it just is not a decision dispatch gets to make.
+
 ## Open questions
 
 1. ~~Run the sensitivity sweep on the fab map.~~ Done, and the answer is that
@@ -788,8 +808,9 @@ furnaces, dispatch almost never has two loading boats to choose between.
    question into a real one:
    - ~~batch furnace — hold N lots, run when full or when a timer expires, so
      waiting for a fuller batch trades cycle time against tool time.~~ Built;
-     on this fab the timer turned out to be a cost rather than a trade — see
-     "The batch furnace";
+     on this fab the timer turned out to be a cost rather than a trade, and
+     the dispatch weights are as flat with it as without — see "The batch
+     furnace";
    - implant changeover — a setup penalty when the recipe species changes, so
      grouping like-with-like has value;
    - clean queue-time windows — a lot that misses its window after clean is

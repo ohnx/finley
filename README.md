@@ -127,9 +127,10 @@ transport is the constraint at all, since the weights cannot move a fab whose
 rate is set by its WIP cap.
 
 Prints how far each policy weight moves the fab against the seed-to-seed noise.
-Short version: barely at all, on either map and at every fleet size — the whole
-configuration space is worth about 5% once collapses and deadlocks are excluded.
-`DESIGN.md` has the table and the reason.
+Short version: barely at all, on either map and at every fleet size, with or
+without the batch furnace — the whole configuration space is worth about 5%
+once collapses and deadlocks are excluded. `DESIGN.md` has the table and the
+reason.
 
 `node web/verify.mjs` checks the wasm build reproduces the native numbers, and
 that no class in `app.js` defines a method twice — a duplicate silently shadows
@@ -251,7 +252,10 @@ travel is spent reaching it — and `travel_to_pickup` is exactly that term, whi
 is why it is the one that matters and why it matters as a cliff. What the other
 criteria need is heterogeneity: batching, changeover, queue-time windows, rework.
 Those mechanics are not flavour, they are what makes the configuration space
-non-degenerate. `DESIGN.md` has the table.
+non-degenerate. The first of them, the batch furnace, did not do it: re-swept
+with boats the ranking and the 5% are unchanged, because with two furnaces and
+boats that fill themselves under load there is rarely a batching choice for
+dispatch to make. `DESIGN.md` has the table.
 
 **The demo map was too small for the game to work.** Dispatch scores every
 (job, vehicle, destination) triple, but on the demo map the mean number of
