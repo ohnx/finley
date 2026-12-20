@@ -1,8 +1,8 @@
 //! Map validation.
 //!
-//! Ported from `reference/gen_map2.py`, which generated the demo map and
-//! checked it before writing it out. That check has to live in Rust before any
-//! map editor exists: a hand-drawn map that strands vehicles fails in ways that
+//! Ported from the checks in `scripts/gen_demo.py`, which generates the demo
+//! map and checks it before writing it out. That check has to live in Rust
+//! before any map editor exists: a hand-drawn map that strands vehicles fails in ways that
 //! are miserable to diagnose from an isometric view, where all you see is that
 //! the fab stopped.
 //!
@@ -12,7 +12,7 @@
 //! severs it and the fab gridlocks with zero lots completed. That check is what
 //! catches it at edit time.
 //!
-//! Two checks are stronger here than in the Python. Spur entry and rejoin are
+//! Two checks are stronger here than in the script. Spur entry and rejoin are
 //! decided by search rather than by looking only at a spur cell's immediate
 //! neighbours, so a multi-cell spur that leads nowhere is caught; and a port
 //! drawn on a spur is reported against the port cell rather than only globally.
@@ -338,9 +338,7 @@ mod tests {
             .flat_map(|mm| mm.ports.iter().map(|p| p.cell))
             .collect();
         let victim = (0..m.grid.len())
-            .find(|&c| {
-                m.grid.has_track(c) && !m.parking.contains(&c) && !port_cells.contains(&c)
-            })
+            .find(|&c| m.grid.has_track(c) && !m.parking.contains(&c) && !port_cells.contains(&c))
             .unwrap();
         m.parking.push(victim);
         let problems = validate(&m);

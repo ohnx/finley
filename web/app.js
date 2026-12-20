@@ -151,7 +151,6 @@ class Sim {
     return {
       n,
       load: this.view(Uint16Array, this.e.oht_machine_load, n),
-      starvation: this.view(Float32Array, this.e.oht_machine_starvation, n),
       // Batch tools: ticks until a part-full boat may launch, -1 if none.
       launchIn: this.view(Int32Array, this.e.oht_machine_launch_in, n),
     };
@@ -334,7 +333,7 @@ class Renderer {
   ///
   /// Every body is placed against its own ports in the map, so the two fills
   /// meet and read as one machine with no connector drawn between them.
-  /// `reference/gen_map2.py` enforces that when the map is generated -- the
+  /// The map generators in `scripts/` enforce that -- the
   /// alternative, drawing a neck from a floating body out to a distant port,
   /// papers over a map that is wrong rather than fixing it.
   drawMachines() {
@@ -786,7 +785,6 @@ function renderHistogram(canvas, cycles) {
   ctx.clearRect(0, 0, w, h);
 
   const style = getComputedStyle(document.documentElement);
-  const ink = style.getPropertyValue("--ink-soft").trim();
   const dim = style.getPropertyValue("--dim").trim();
   const accent = style.getPropertyValue("--accent").trim();
   const sel = style.getPropertyValue("--select").trim();
@@ -853,7 +851,6 @@ function renderHistogram(canvas, cycles) {
   ctx.fillText(`${fmt(lo)}t`, 1, h - 5);
   ctx.textAlign = "right";
   ctx.fillText(`${fmt(hi)}t`, w - 1, h - 5);
-  void ink;
 
   const clock = TICK_SECONDS ? ` (median ${dur(p50)})` : "";
   $("histnote").textContent =

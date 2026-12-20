@@ -16,7 +16,7 @@ column, entered from the aisle above and rejoining the vertical aisle beside it
 -- one cell rather than two, so a parked vehicle is never trapped behind another
 parked vehicle the way it was on the demo map.
 
-    python3 reference/gen_fab.py [--force]
+    python3 scripts/gen_fab.py [--force]
 """
 import json, os, sys
 

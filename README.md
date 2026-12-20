@@ -21,16 +21,15 @@ crates/ohtsim/           the simulation core, no dependencies
   src/vehicles.rs        the vehicle half of the tick: jobs, parking, movement
   src/validate.rs        map validation
   src/bin/headless.rs    runner; compares two policies on one job stream
-  src/bin/trace.rs       per-tick state dump, for diffing against the reference
+  src/bin/sweep.rs       one-at-a-time policy sensitivity sweep
+  src/bin/fleet.rs       throughput against fleet size
   tests/                 whole-tick-loop properties
 crates/ohtsim-wasm/      browser shim; raw C ABI, no wasm-bindgen
 web/                     the UI: build.sh, serve.sh, verify.mjs, and the page
 maps/                    fab layouts: fab.json (20 tools), demo_loop.json (9)
 scenarios/               what work arrives
 policies/                how it is dispatched
-reference/               Python prototypes; the behavioural ground truth
-                         (trace_sim.py is the Python side of src/bin/trace.rs,
-                         gen_fab.py generates maps/fab.json)
+scripts/                 map generators: gen_fab.py, gen_demo.py
 ```
 
 ## Running the UI
@@ -67,7 +66,7 @@ are tinted so parking reads as distinct from the main line.
 
 Each tool is drawn as its body together with the cells its load ports sit on,
 which meet because every body is placed against its own ports in the map —
-`reference/gen_map2.py` checks that when it generates one. A port is a bay,
+the generators in `scripts/` check that when they write one. A port is a bay,
 coloured green for in and rust for out, with the lot drawn sitting on it when
 one is there. Watching out-bays fill is watching backpressure arrive.
 
@@ -224,7 +223,7 @@ already driving to, not just spurs that are occupied right now.
 `src/validate.rs` checks any new map for this and runs before every simulation:
 strong connectivity, no dangling exit bits, no dead ends, ports on track and off
 spurs, and the main line still strongly connected with every spur cell removed.
-`reference/gen_map2.py` has the original version of the same checks.
+`scripts/gen_demo.py` has the original version of the same checks.
 
 **Arrival rate has to be set against the bottleneck.** litho at 2 tools x 2
 chambers / 120 ticks, visited twice per lot, caps the demo fab near 16.7 lots

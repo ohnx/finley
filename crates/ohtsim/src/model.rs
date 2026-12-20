@@ -76,15 +76,6 @@ pub struct Machine {
 }
 
 impl Machine {
-    pub fn ports_of(&self, kind: PortKind) -> Vec<PortId> {
-        self.ports
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.kind == kind)
-            .map(|(i, _)| i)
-            .collect()
-    }
-
     pub fn free_port(&self, kind: PortKind) -> Option<PortId> {
         self.ports
             .iter()
@@ -172,8 +163,6 @@ pub struct Job {
     /// Chosen at assignment time, not at job creation — picking *which* tool of
     /// the right kind is a dispatch decision.
     pub to: Option<(MachineId, PortId)>,
-    pub assigned: Option<VehicleId>,
-    pub created_tick: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -202,8 +191,6 @@ pub struct Vehicle {
     /// Remaining cells to visit, in order. Front is the next hop.
     pub route: Vec<CellId>,
     pub carrying: Option<LotId>,
-    /// Ticks spent not Idle. Drives the utilisation metric.
-    pub busy_ticks: u64,
     /// Consecutive ticks unable to advance. Feeds livelock detection.
     pub blocked_ticks: u32,
 }

@@ -39,7 +39,10 @@ fn run(policy: &Policy, ticks: u64, seed: u64) -> Run {
     // Optional override, so the same sweep can be run at a different fleet size:
     // weights can only matter when dispatch has more than one way to assign the
     // work, and how often that happens depends on how much slack the fleet has.
-    if let Some(n) = std::env::var("OHT_VEHICLES").ok().and_then(|v| v.parse().ok()) {
+    if let Some(n) = std::env::var("OHT_VEHICLES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         scen.vehicles = n;
         scen.vehicle_start_cells.truncate(n);
     }
@@ -96,35 +99,99 @@ fn scale(values: &[f32], set: fn(&mut Policy, f32)) -> Vec<Setting> {
 fn knobs() -> Vec<Knob> {
     let w = [0.0f32, 0.5, 1.0, 2.0, 4.0, 16.0];
     vec![
-        ("dispatch.travel_to_pickup", scale(&w, |p, v| p.profiles[0].dispatch.travel_to_pickup = v)),
-        ("dispatch.lot_wait", scale(&[0.0, 0.05, 0.2, 1.0, 4.0], |p, v| p.profiles[0].dispatch.lot_wait = v)),
-        ("dispatch.lot_priority", scale(&[0.0, 10.0, 50.0, 200.0], |p, v| p.profiles[0].dispatch.lot_priority = v)),
-        ("dispatch.dest_starvation", scale(&[0.0, 0.02, 1.0, 10.0, 50.0], |p, v| p.profiles[0].dispatch.dest_starvation = v)),
-        ("dispatch.dest_queue", scale(&[0.0, 1.0, 4.0, 16.0, 64.0], |p, v| p.profiles[0].dispatch.dest_queue = v)),
-        ("dispatch.dest_congestion", scale(&w, |p, v| p.profiles[0].dispatch.dest_congestion = v)),
-        ("dispatch.steps_remaining", scale(&[-4.0, -1.0, 0.0, 1.0, 4.0], |p, v| p.profiles[0].dispatch.steps_remaining = v)),
-        ("route.curve", scale(&[0.0, 1.0, 2.0, 4.0, 8.0], |p, v| p.profiles[0].route.curve = v)),
-        ("route.congestion", scale(&[0.0, 1.0, 3.0, 8.0, 24.0], |p, v| p.profiles[0].route.congestion = v)),
-        ("batch.max_wait", scale(&[0.0, 60.0, 120.0, 240.0, 480.0, 960.0], |p, v| p.batch.max_wait = v as u32)),
-        ("congestion_decay", scale(&[0.8, 0.95, 0.98, 0.995], |p, v| p.congestion_decay = v)),
-        ("idle.dwell_before_move", scale(&[0.0, 5.0, 20.0, 100.0], |p, v| p.idle.dwell_before_move = v as u32)),
+        (
+            "dispatch.travel_to_pickup",
+            scale(&w, |p, v| p.profiles[0].dispatch.travel_to_pickup = v),
+        ),
+        (
+            "dispatch.lot_wait",
+            scale(&[0.0, 0.05, 0.2, 1.0, 4.0], |p, v| {
+                p.profiles[0].dispatch.lot_wait = v
+            }),
+        ),
+        (
+            "dispatch.lot_priority",
+            scale(&[0.0, 10.0, 50.0, 200.0], |p, v| {
+                p.profiles[0].dispatch.lot_priority = v
+            }),
+        ),
+        (
+            "dispatch.dest_starvation",
+            scale(&[0.0, 0.02, 1.0, 10.0, 50.0], |p, v| {
+                p.profiles[0].dispatch.dest_starvation = v
+            }),
+        ),
+        (
+            "dispatch.dest_queue",
+            scale(&[0.0, 1.0, 4.0, 16.0, 64.0], |p, v| {
+                p.profiles[0].dispatch.dest_queue = v
+            }),
+        ),
+        (
+            "dispatch.dest_congestion",
+            scale(&w, |p, v| p.profiles[0].dispatch.dest_congestion = v),
+        ),
+        (
+            "dispatch.steps_remaining",
+            scale(&[-4.0, -1.0, 0.0, 1.0, 4.0], |p, v| {
+                p.profiles[0].dispatch.steps_remaining = v
+            }),
+        ),
+        (
+            "route.curve",
+            scale(&[0.0, 1.0, 2.0, 4.0, 8.0], |p, v| {
+                p.profiles[0].route.curve = v
+            }),
+        ),
+        (
+            "route.congestion",
+            scale(&[0.0, 1.0, 3.0, 8.0, 24.0], |p, v| {
+                p.profiles[0].route.congestion = v
+            }),
+        ),
+        (
+            "batch.max_wait",
+            scale(&[0.0, 60.0, 120.0, 240.0, 480.0, 960.0], |p, v| {
+                p.batch.max_wait = v as u32
+            }),
+        ),
+        (
+            "congestion_decay",
+            scale(&[0.8, 0.95, 0.98, 0.995], |p, v| p.congestion_decay = v),
+        ),
+        (
+            "idle.dwell_before_move",
+            scale(&[0.0, 5.0, 20.0, 100.0], |p, v| {
+                p.idle.dwell_before_move = v as u32
+            }),
+        ),
         (
             "idle.mode",
-            [IdleMode::StayPut, IdleMode::NearestPark, IdleMode::Preposition]
-                .into_iter()
-                .map(|m| {
-                    let label = format!("{m:?}");
-                    let f: Box<dyn Fn(&mut Policy)> = Box::new(move |p: &mut Policy| p.idle.mode = m);
-                    (label, f)
-                })
-                .collect(),
+            [
+                IdleMode::StayPut,
+                IdleMode::NearestPark,
+                IdleMode::Preposition,
+            ]
+            .into_iter()
+            .map(|m| {
+                let label = format!("{m:?}");
+                let f: Box<dyn Fn(&mut Policy)> = Box::new(move |p: &mut Policy| p.idle.mode = m);
+                (label, f)
+            })
+            .collect(),
         ),
     ]
 }
 
 fn main() {
-    let ticks: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(200_000);
-    let n_seeds: usize = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(4);
+    let ticks: u64 = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200_000);
+    let n_seeds: usize = std::env::args()
+        .nth(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4);
     let seeds: Vec<u64> = (0..n_seeds as u64).map(|i| 20260903 + i * 7919).collect();
 
     let base = load_policy(&fs::read_to_string("policies/default.json").unwrap()).unwrap();

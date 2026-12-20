@@ -49,7 +49,10 @@ fn runs_are_deterministic() {
     b.run(3_000);
     assert_eq!(a.metrics.lots_completed, b.metrics.lots_completed);
     assert_eq!(a.metrics.cycle_times, b.metrics.cycle_times);
-    assert_eq!(a.metrics.stuck_vehicle_events, b.metrics.stuck_vehicle_events);
+    assert_eq!(
+        a.metrics.stuck_vehicle_events,
+        b.metrics.stuck_vehicle_events
+    );
 }
 
 /// Two vehicles committing to the same empty spur is the bug that produced a
@@ -132,7 +135,6 @@ fn shipped_policies_do_not_gridlock() {
     }
 }
 
-
 /// The invariant behind circulation: a vehicle standing still on the main line
 /// is a wall, because rails are one-way and nothing can overtake it.
 ///
@@ -153,7 +155,9 @@ fn vehicles_do_not_stop_on_the_main_line_and_block_others() {
             w.tick();
             for v in &w.vehicles {
                 let Some(next) = v.next_cell() else { continue };
-                let Some(other) = w.occupancy[next] else { continue };
+                let Some(other) = w.occupancy[next] else {
+                    continue;
+                };
                 let blocker = &w.vehicles[other];
                 if blocker.state != VehState::Idle || parking.contains(&blocker.cell) {
                     continue;
@@ -229,7 +233,6 @@ fn a_wip_cap_prevents_the_resource_deadlock() {
     );
 }
 
-
 /// Every vehicle must be able to reach the fab from wherever it parks.
 ///
 /// Spurs on the demo map are two cells deep, and routing refuses to path
@@ -295,7 +298,7 @@ fn work_is_spread_across_the_fleet() {
 
 /// The generated map has to satisfy the same rules a hand-drawn one does.
 ///
-/// `reference/gen_fab.py` has its own checks, and they passed on a map this
+/// `scripts/gen_fab.py` has its own checks, and they passed on a map this
 /// validator rejected: the generator left exit bits pointing off the edge of
 /// the grid, which its own connectivity check never looked at. Generated
 /// content is not exempt from validation, it is exactly what needs it.

@@ -96,8 +96,7 @@ impl World {
         // Place vehicles: declared start cells first, then parking in map
         // order, then any track cell. Walked in order rather than strided --
         // parking cells are listed as spur pairs, so taking them in order
-        // spreads vehicles over the map the way the map author intended, and
-        // it is what reference/reference_sim.py does.
+        // spreads vehicles over the map the way the map author intended.
         let mut starts: Vec<CellId> = scenario.vehicle_start_cells.clone();
         if starts.len() < scenario.vehicles {
             let pool: Vec<CellId> = map
@@ -132,7 +131,6 @@ impl World {
                 state: VehState::Idle,
                 route: Vec::new(),
                 carrying: None,
-                busy_ticks: 0,
                 blocked_ticks: 0,
             });
         }
@@ -196,7 +194,11 @@ impl World {
     fn update_congestion(&mut self) {
         let d = self.policy.congestion_decay;
         for c in 0..self.congestion.len() {
-            let occupied = if self.occupancy[c].is_some() { 1.0 } else { 0.0 };
+            let occupied = if self.occupancy[c].is_some() {
+                1.0
+            } else {
+                0.0
+            };
             self.congestion[c] = self.congestion[c] * d + occupied * (1.0 - d);
         }
     }
@@ -422,8 +424,6 @@ impl World {
                 lot: lot_id,
                 from: (m, p),
                 to: None,
-                assigned: None,
-                created_tick: self.tick_count,
             });
             self.pending.push(jid);
             self.lot_job[lot_id] = Some(jid);
@@ -434,17 +434,15 @@ impl World {
     /// flight can change that.
     ///
     /// The movement resolver's deadlock detection is about vehicles blocking
-    /// each other on the track. This is the other kind, and the one the demo
-    /// map actually hits: tools holding finished lots that cannot move because
-    /// the tool they need is itself full of finished lots. Without buffers it
-    /// closed a litho -> etch -> cmp -> litho cycle at around tick 12,000 and
-    /// the fab simply stopped, with metrics that looked merely disappointing.
+    /// each other on the track. This is the other kind, and the one the fab
+    /// actually hits: tools holding finished lots that cannot move because the
+    /// tool they need is itself full of finished lots. Without a WIP cap the
+    /// demo map closed a litho -> etch -> cmp -> litho cycle at around tick
+    /// 12,000 and simply stopped, with metrics that looked merely
+    /// disappointing. Detected, not recovered from: the cap is what avoids it.
     fn detect_resource_deadlock(&mut self) {
         let stuck = !self.pending.is_empty()
-            && self
-                .vehicles
-                .iter()
-                .all(|v| v.carrying.is_none())
+            && self.vehicles.iter().all(|v| v.carrying.is_none())
             && self.pending.iter().all(|&jid| {
                 let lot = &self.lots[self.jobs[jid].lot];
                 match lot.next_kind() {
@@ -520,11 +518,9 @@ impl World {
             &prof.route,
             self.tick_count,
             &mut self.router,
-            &self.metrics,
         );
 
         for a in assignments {
-            self.jobs[a.job].assigned = Some(a.vehicle);
             self.jobs[a.job].to = Some(a.dest);
             // Reserve both ends so nothing else claims them.
             self.machines[a.dest.0].ports[a.dest.1].reserved_by = Some(a.vehicle);
@@ -541,26 +537,13 @@ impl World {
     fn collect_metrics(&mut self) {
         self.metrics.record_backlog(self.pending.len());
         self.metrics.vehicle_tick_capacity += self.vehicles.len() as u64;
-        for v in &mut self.vehicles {
-            if v.state != VehState::Idle {
-                v.busy_ticks += 1;
-                self.metrics.vehicle_busy_ticks += 1;
-            }
-        }
+        let busy = self.vehicles.iter().filter(|v| !v.is_idle()).count();
+        self.metrics.vehicle_busy_ticks += busy as u64;
     }
 
     // -----------------------------------------------------------------------
     // Render feed
     // -----------------------------------------------------------------------
-
-    /// Struct-of-arrays snapshot for the renderer. Kept flat deliberately: the
-    /// wasm build should expose pointers into these and let JS read linear
-    /// memory as typed arrays, rather than serialising state every frame.
-    /// Total jobs ever created. Useful for spotting per-tick work that scales
-    /// with the length of the run rather than the size of the fab.
-    pub fn jobs_len(&self) -> usize {
-        self.jobs.len()
-    }
 
     /// Jobs created but not yet assigned.
     pub fn pending_len(&self) -> usize {
@@ -573,6 +556,9 @@ impl World {
         &self.active_lots
     }
 
+    /// Struct-of-arrays snapshot for the renderer. Kept flat deliberately: the
+    /// wasm shim exposes pointers into these and JS reads linear memory as
+    /// typed arrays, rather than anything being serialised every frame.
     pub fn snapshot(&self) -> Snapshot {
         let mut s = Snapshot::default();
         self.snapshot_into(&mut s);
@@ -592,13 +578,13 @@ impl World {
         s.veh_carrying.clear();
         s.veh_state.clear();
         s.machine_load.clear();
-        s.machine_starvation.clear();
         for v in &self.vehicles {
             let (x, y) = self.grid.xy(v.cell);
             s.veh_x.push(x as u16);
             s.veh_y.push(y as u16);
             s.veh_heading.push(v.heading.index() as u8);
-            s.veh_carrying.push(if v.carrying.is_some() { 1 } else { 0 });
+            s.veh_carrying
+                .push(if v.carrying.is_some() { 1 } else { 0 });
             s.veh_state.push(match v.state {
                 VehState::Idle => 0,
                 VehState::ToPickup(_) => 1,
@@ -610,7 +596,6 @@ impl World {
         }
         for m in &self.machines {
             s.machine_load.push(m.load() as u16);
-            s.machine_starvation.push(m.starvation);
         }
         s.tick = self.tick_count;
     }
@@ -625,19 +610,4 @@ pub struct Snapshot {
     pub veh_carrying: Vec<u8>,
     pub veh_state: Vec<u8>,
     pub machine_load: Vec<u16>,
-    pub machine_starvation: Vec<f32>,
-}
-
-pub(crate) fn heading_between(grid: &Grid, from: CellId, to: CellId) -> Option<Dir> {
-    let (fx, fy) = grid.xy(from);
-    let (tx, ty) = grid.xy(to);
-    let dx = tx as i32 - fx as i32;
-    let dy = ty as i32 - fy as i32;
-    match (dx, dy) {
-        (0, -1) => Some(Dir::North),
-        (1, 0) => Some(Dir::East),
-        (0, 1) => Some(Dir::South),
-        (-1, 0) => Some(Dir::West),
-        _ => None,
-    }
 }

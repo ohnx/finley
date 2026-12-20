@@ -23,10 +23,7 @@ fn main() {
     let map_src = read(&args[1]);
     let scen_src = read(&args[2]);
     let pol_src = read(&args[3]);
-    let ticks: u64 = args
-        .get(4)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20_000);
+    let ticks: u64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(20_000);
 
     let map = load_map(&map_src).unwrap_or_else(|e| fail("map", &e));
     let scenario = load_scenario(&scen_src, &map.grid).unwrap_or_else(|e| fail("scenario", &e));

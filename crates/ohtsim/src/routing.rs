@@ -55,8 +55,6 @@ impl Ord for Node {
 const NO_SPUR: u32 = u32::MAX;
 
 pub struct Router {
-    n_states: usize,
-    n_cells: usize,
     dist: Vec<f32>,
     prev: Vec<usize>,
     heap: BinaryHeap<Node>,
@@ -81,15 +79,11 @@ pub struct Router {
 /// Sentinel for "no such cell" in the `succ`/`pred` tables.
 const NO_CELL: CellId = usize::MAX;
 
-fn state_of(cell: CellId, d: Dir) -> usize {
-    cell * 4 + d.index()
-}
-
-/// Index of the `(cell, heading)` state in a field returned by
-/// [`Router::rev_dist_field`]. Public because dispatch holds those fields and
-/// looks vehicles up in them by their exact heading, not by cell alone.
+/// Index of the `(cell, heading)` search state. Public because dispatch holds
+/// the fields [`Router::rev_dist_field`] returns and looks vehicles up in them
+/// by their exact heading, not by cell alone.
 pub fn state_index(cell: CellId, d: Dir) -> usize {
-    state_of(cell, d)
+    cell * 4 + d.index()
 }
 
 fn cell_of(state: usize) -> CellId {
@@ -127,8 +121,6 @@ impl Router {
     pub fn new(grid: &Grid) -> Router {
         let n = grid.len() * 4;
         Router {
-            n_states: n,
-            n_cells: grid.len(),
             dist: vec![f32::INFINITY; n],
             prev: vec![usize::MAX; n],
             heap: BinaryHeap::new(),
@@ -169,17 +161,18 @@ impl Router {
         }
     }
 
-    /// Mark cells as destination-only. Length must equal the cell count.
-    /// Cells no route may pass *through* -- the parking spurs. A spur exists so
-    /// an idle vehicle can leave the main line; routing a loaded vehicle
-    /// through one would put it behind whatever is parked there.
+    /// Mark the cells no route may pass *through* -- the parking spurs. One
+    /// flag per cell. A spur exists so an idle vehicle can leave the main
+    /// line; routing a loaded vehicle through one would put it behind whatever
+    /// is parked there.
     ///
     /// "Through" is doing real work in that sentence. A vehicle sitting on a
     /// spur must still be able to drive *out* of one, and a vehicle heading for
-    /// a spur must be able to drive *in*. Spurs on this map are two cells deep,
-    /// so both of those cross a second avoided cell; forbidding that outright
-    /// left the four vehicles parked on the inner cells unable to route
-    /// anywhere at all, and therefore never assigned a job for the whole run.
+    /// a spur must be able to drive *in*. The demo map's spurs are two cells
+    /// deep, so both of those cross a second avoided cell; forbidding that
+    /// outright left the four vehicles parked on the inner cells unable to
+    /// route anywhere at all, and therefore never assigned a job for the whole
+    /// run.
     pub fn set_avoid(&mut self, mask: Vec<bool>) {
         // Label each connected run of avoided cells, so "this spur" and "some
         // other spur" are distinguishable. Two cells are in the same spur when
@@ -256,7 +249,7 @@ impl Router {
         self.heap.clear();
         let costs = step_costs(w);
 
-        let s0 = state_of(start, heading);
+        let s0 = state_index(start, heading);
         self.dist[s0] = 0.0;
         self.heap.push(Node {
             cost: Cost(0.0),
@@ -332,79 +325,9 @@ impl Router {
             .map(|r| r.cost)
     }
 
-    /// Cost from `start` to *every* reachable cell, in one pass.
-    ///
-    /// Dispatch scores every (job, vehicle, destination) triple, so computing a
-    /// route per pair would mean thousands of Dijkstras per tick. One distance
-    /// field per vehicle turns those into array lookups.
-    pub fn dist_field(
-        &mut self,
-        congestion: &[f32],
-        w: &RouteWeights,
-        start: CellId,
-        heading: Dir,
-    ) -> Vec<f32> {
-        // `prev` is not read here, so it is not reset either.
-        self.dist.fill(f32::INFINITY);
-        self.heap.clear();
-        let costs = step_costs(w);
-
-        let s0 = state_of(start, heading);
-        self.dist[s0] = 0.0;
-        self.heap.push(Node {
-            cost: Cost(0.0),
-            state: s0,
-        });
-
-        while let Some(Node { cost, state }) = self.heap.pop() {
-            if cost.0 > self.dist[state] {
-                continue;
-            }
-            let cell = cell_of(state);
-            let from_dir = dir_of(state).index();
-            for d in 0..4 {
-                let next = self.succ[cell * 4 + d];
-                if next == NO_CELL {
-                    continue;
-                }
-                // No targets here: a distance field is to everywhere. Steps
-                // out of a spur are allowed so a parked vehicle has finite
-                // costs; steps into one are not, since nothing routes through.
-                if !self.passable(cell, next, NO_SPUR) {
-                    continue;
-                }
-                let step_cost = costs[from_dir * 4 + d];
-                if step_cost < 0.0 {
-                    continue;
-                }
-                let cong = congestion.get(next).copied().unwrap_or(0.0);
-                let total = cost.0 + step_cost + w.congestion * cong;
-                let ns = next * 4 + d;
-                if total < self.dist[ns] {
-                    self.dist[ns] = total;
-                    self.heap.push(Node {
-                        cost: Cost(total),
-                        state: ns,
-                    });
-                }
-            }
-        }
-
-        // Collapse the (cell, heading) states down to per-cell minima.
-        let mut field = vec![f32::INFINITY; self.n_cells];
-        for s in 0..self.n_states {
-            let c = cell_of(s);
-            if self.dist[s] < field[c] {
-                field[c] = self.dist[s];
-            }
-        }
-        field
-    }
-
     /// Cost to reach `target` *from* every `(cell, heading)` state, in one pass.
     ///
-    /// The mirror image of `dist_field`, searching the same edges backwards.
-    /// Dispatch needs the cost from each idle vehicle to each pickup, and there
+    /// A Dijkstra over the same edges as `route`, run backwards. Dispatch needs the cost from each idle vehicle to each pickup, and there
     /// are usually many more idle vehicles than distinct pickups -- a WIP-capped
     /// fab runs at roughly one pending job and a dozen free vehicles -- so one
     /// backwards search per pickup replaces one forwards search per vehicle.
@@ -425,7 +348,7 @@ impl Router {
         // Arrival heading at the target is free to choose, so every state on
         // the target cell is a source.
         for d in ALL_DIRS {
-            let s = state_of(target, d);
+            let s = state_index(target, d);
             self.dist[s] = 0.0;
             self.heap.push(Node {
                 cost: Cost(0.0),

@@ -227,7 +227,14 @@ fn parse_num(b: &[char], i: &mut usize) -> Result<Json, String> {
     if *i < b.len() && (b[*i] == '-' || b[*i] == '+') {
         *i += 1;
     }
-    while *i < b.len() && (b[*i].is_ascii_digit() || b[*i] == '.' || b[*i] == 'e' || b[*i] == 'E' || b[*i] == '-' || b[*i] == '+') {
+    while *i < b.len()
+        && (b[*i].is_ascii_digit()
+            || b[*i] == '.'
+            || b[*i] == 'e'
+            || b[*i] == 'E'
+            || b[*i] == '-'
+            || b[*i] == '+')
+    {
         *i += 1;
     }
     let s: String = b[start..*i].iter().collect();

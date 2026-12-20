@@ -1,15 +1,16 @@
 //! Configuration loading.
 //!
-//! Four documents, not one: machine library and map (what the fab is),
-//! scenario (what work arrives), policy (how it is dispatched). Splitting them
-//! is what lets you run one map against many scenarios and one scenario
-//! against many policies, which is the whole point of the exercise.
+//! Three documents, not one: the map (what the fab is), the scenario (what
+//! work arrives), and the policy (how it is dispatched). Splitting them is
+//! what lets you run one map against many scenarios and one scenario against
+//! many policies, which is the whole point of the exercise.
 
 use crate::geom::{CellId, Grid};
 use crate::json::{parse, Json};
 use crate::model::{Machine, Port, PortKind};
 use crate::policy::{
-    BatchPolicy, DispatchWeights, IdleMode, IdlePolicy, Kinematics, Policy, Profile, RouteWeights, Trigger,
+    BatchPolicy, DispatchWeights, IdleMode, IdlePolicy, Kinematics, Policy, Profile, RouteWeights,
+    Trigger,
 };
 
 #[derive(Clone, Debug)]
@@ -74,17 +75,29 @@ pub fn load_map(src: &str) -> Result<MapConfig, String> {
         .and_then(|v| v.arr())
         .ok_or("map: missing tracks")?;
     if rows.len() != h {
-        return Err(format!("map: tracks has {} rows, expected {}", rows.len(), h));
+        return Err(format!(
+            "map: tracks has {} rows, expected {}",
+            rows.len(),
+            h
+        ));
     }
     for (y, row) in rows.iter().enumerate() {
         let cells = row.arr().ok_or("map: track row is not an array")?;
         if cells.len() != w {
-            return Err(format!("map: track row {} has {} cells, expected {}", y, cells.len(), w));
+            return Err(format!(
+                "map: track row {} has {} cells, expected {}",
+                y,
+                cells.len(),
+                w
+            ));
         }
         for (x, c) in cells.iter().enumerate() {
             let v = c.num().ok_or("map: track cell is not a number")? as i64;
             if !(0..=15).contains(&v) {
-                return Err(format!("map: track value {} at ({},{}) out of range 0..15", v, x, y));
+                return Err(format!(
+                    "map: track value {} at ({},{}) out of range 0..15",
+                    v, x, y
+                ));
             }
             grid.track[y * w + x] = v as u8;
         }
@@ -262,7 +275,11 @@ pub fn load_policy(src: &str) -> Result<Policy, String> {
         };
     }
     if let Some(i) = j.get("idle") {
-        let mode = match i.str_at("mode").unwrap_or_else(|| "nearest_park".to_string()).as_str() {
+        let mode = match i
+            .str_at("mode")
+            .unwrap_or_else(|| "nearest_park".to_string())
+            .as_str()
+        {
             "stay_put" => IdleMode::StayPut,
             "nearest_park" => IdleMode::NearestPark,
             "preposition" => IdleMode::Preposition,

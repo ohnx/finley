@@ -1,12 +1,12 @@
 //! Headless OHT / swarm-robotics simulation core.
 //!
-//! No rendering dependencies anywhere in this crate. The intended shape is:
-//!   - native build: batch policy sweeps, thousands of runs
-//!   - wasm build:   the same core behind a thin `#[wasm_bindgen]` shim
+//! No rendering dependencies anywhere in this crate, and no dependencies at
+//! all. It builds two ways:
+//!   - native: the headless runner and the policy sweeps in `src/bin/`
+//!   - wasm:   the same core behind `crates/ohtsim-wasm`, a raw C ABI shim
 //!
-//! For the wasm layer, do NOT serialise `Snapshot` to JSON each frame — that
-//! will eat most of the speed. Expose pointers into the snapshot's flat arrays
-//! and read wasm linear memory from JS as typed arrays instead.
+//! The browser never receives serialised state. `Snapshot` is a set of flat
+//! arrays, and the shim hands JS pointers into them to read as typed arrays.
 
 pub mod config;
 pub mod dispatch;
@@ -24,6 +24,6 @@ pub mod world;
 pub use config::{load_map, load_policy, load_scenario, MapConfig, RecipeSpec, ScenarioConfig};
 pub use geom::{CellId, Dir, Grid};
 pub use metrics::Metrics;
-pub use validate::{validate, Problem};
 pub use policy::{DispatchWeights, IdleMode, Policy, RouteWeights};
+pub use validate::{validate, Problem};
 pub use world::{Snapshot, World};

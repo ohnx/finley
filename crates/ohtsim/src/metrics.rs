@@ -99,8 +99,8 @@ impl Metrics {
     }
 
     /// The tail matters more than the mean; a policy that fixes the average by
-    /// starving a few lots is a bad policy.
-    /// Free: `cycle_times` is maintained in sorted order.
+    /// starving a few lots is a bad policy. Cheap, because `cycle_times` is
+    /// kept sorted.
     pub fn p95_cycle_time(&self) -> u64 {
         percentile(&self.cycle_times, 0.95)
     }
@@ -128,7 +128,10 @@ impl Metrics {
         let mut s = String::new();
         s.push_str(&format!("ticks                {}\n", self.ticks));
         s.push_str(&format!("lots created         {}\n", self.lots_created));
-        s.push_str(&format!("arrivals deferred    {}\n", self.arrivals_deferred));
+        s.push_str(&format!(
+            "arrivals deferred    {}\n",
+            self.arrivals_deferred
+        ));
         s.push_str(&format!("lots completed       {}\n", self.lots_completed));
         s.push_str(&format!(
             "throughput           {:.2} lots / 1000 ticks\n",
@@ -146,7 +149,10 @@ impl Metrics {
             "vehicle utilisation  {:.1}%\n",
             self.utilisation() * 100.0
         ));
-        s.push_str(&format!("mean backlog         {:.2} jobs\n", self.mean_backlog()));
+        s.push_str(&format!(
+            "mean backlog         {:.2} jobs\n",
+            self.mean_backlog()
+        ));
         s.push_str(&format!("cycles rotated       {}\n", self.cycles_rotated));
         s.push_str(&format!("deadlock events      {}\n", self.deadlock_events));
         s.push_str(&format!(
@@ -159,17 +165,13 @@ impl Metrics {
         ));
 
         if !self.machine_idle_ticks.is_empty() && self.ticks > 0 {
-            s.push_str("\nmachine starvation\n");
+            s.push_str("\nmost idle tools\n");
             let mut rows: Vec<(f64, &str)> = self
                 .machine_idle_ticks
                 .iter()
                 .enumerate()
                 .map(|(i, &t)| {
-                    let name = self
-                        .machine_names
-                        .get(i)
-                        .map(|s| s.as_str())
-                        .unwrap_or("?");
+                    let name = self.machine_names.get(i).map(|s| s.as_str()).unwrap_or("?");
                     (t as f64 / self.ticks as f64 * 100.0, name)
                 })
                 .collect();

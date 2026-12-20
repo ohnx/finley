@@ -184,11 +184,12 @@ ignores machine `w`/`h` entirely — they are presentational only.
 
 ### How the design was validated before any of it compiled
 
-`reference/resolver_proto.py` prototypes the resolver with tests for the train,
+A Python prototype of the resolver came first, with tests for the train,
 merge, rotation, and false-deadlock cases; those tests were then ported into
-`src/movement.rs`. `reference/reference_sim.py` is a full Python implementation
-of the same model that runs the demo map end to end. `reference/gen_map2.py`
-generates and validates the demo map.
+`src/movement.rs`. A full Python implementation of the same model ran the demo
+map end to end, and `scripts/gen_demo.py` (then `gen_map2.py`) generated and
+validated the demo map. The Python simulator and its per-tick trace tool have
+since been retired — see *Validating changes* below.
 
 ### Two bugs the reference implementation caught
 
@@ -404,7 +405,7 @@ and neither can be tuned alone.
 The demo map was a nine-tool loop, and the section below on the weights explains
 why that was fatal to the premise: dispatch almost never had two candidates to
 choose between, so the configuration space was inert. `maps/fab.json` exists to
-fix that, and it is generated rather than drawn — `reference/gen_fab.py`.
+fix that, and it is generated rather than drawn — `scripts/gen_fab.py`.
 
 **Layout.** 31x17, a one-way Manhattan grid: a clockwise perimeter with interior
 aisles alternating direction, 247 track cells, 39 junctions. Twenty tools sit in
@@ -814,15 +815,24 @@ furnaces, dispatch almost never has two loading boats to choose between.
 
 ## Validating changes
 
-`reference/reference_sim.py` is the behavioural ground truth and it still runs:
+The Python reference simulator was the behavioural ground truth while the port
+was young, and a per-tick trace binary on the Rust side was how the three
+porting bugs above were found. Both were retired once the Rust model moved past
+what the Python one could express — the fab map, the WIP cap, batch tools — and
+by then the two disagreed from the third tick of the demo map. They are in the
+git history (last present in commit `f464785`) if a line-by-line diff is ever
+wanted again.
 
-```
-python3 reference/reference_sim.py 20000
-```
+What guards behaviour now:
 
-`src/bin/trace.rs` emits one line of world state per tick in a format close
-enough to diff against it, which is how the three bugs above were found. It is
-worth keeping that comparison working — but note the reference has quirks of
-its own that are *not* design decisions. Its parking tie-break, for instance,
-falls out of CPython's set iteration order. Where Rust and Python disagree,
-decide which is right on the merits rather than making Rust bug-compatible.
+- `cargo test` — the resolver's unit tests and the whole-tick-loop
+  properties in `tests/integration.rs`: runs are deterministic, the shipped
+  policies don't gridlock, no vehicle stops on the main line, no two vehicles
+  claim one spur, the whole fleet gets used, the fab's WIP cap survives its
+  fill transient, boats never exceed capacity, and the shipped maps validate.
+- `node web/verify.mjs`, after `./web/build.sh` — runs the wasm build and
+  checks it lands on exactly the same numbers as the native one, so the page
+  is showing the simulator and not a near relative of it.
+- `cargo run --release --bin headless` — the landing numbers quoted in the
+  README. A change that is meant to be behaviour-neutral should leave them
+  identical, not merely close: the model is deterministic for a given seed.

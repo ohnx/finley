@@ -38,8 +38,8 @@ fn set_error(msg: String) {
     LAST_ERROR.with(|e| *e.borrow_mut() = msg);
 }
 
-/// Number of `f64` slots in the metrics block. Keep in sync with `METRIC_*`
-/// below and with the reader in `web/app.js`.
+/// Number of `f64` slots in the metrics block built in `Sim::refresh`. Keep in
+/// sync with that block and with `M` in `web/app.js`, which reads it by index.
 pub const METRIC_COUNT: usize = 17;
 
 /// Where a lot currently sits. `LOT_AT_PORT` carries a machine and a port in
@@ -133,28 +133,29 @@ impl Sim {
         }
 
         let m = &self.world.metrics;
+        let busy = self.world.vehicles.iter().filter(|v| !v.is_idle()).count();
+        let pending = self.world.pending.len();
+        let wip = self.lots.id.len();
+        let cap = self.world.scenario.wip_cap;
+        // Indexed by position; the names on the right are `M` in web/app.js.
         self.metrics = [
-            self.world.tick_count as f64,
-            m.lots_created as f64,
-            m.lots_completed as f64,
-            m.throughput_per_1k_ticks(),
-            m.mean_cycle_time(),
-            m.p95_cycle_time() as f64,
-            m.utilisation(),
-            m.mean_backlog(),
-            m.deadlock_events as f64,
-            m.stuck_vehicle_events as f64,
-            m.cycles_rotated as f64,
-            self.world.pending.len() as f64,
-            self.world
-                .vehicles
-                .iter()
-                .filter(|v| !v.is_idle())
-                .count() as f64,
-            self.lots.id.len() as f64,                       // WIP now
-            self.world.scenario.wip_cap as f64,              // release cap
-            m.arrivals_deferred as f64,
-            m.mean_boat_fill(),
+            self.world.tick_count as f64,  // TICK
+            m.lots_created as f64,         // CREATED
+            m.lots_completed as f64,       // COMPLETED
+            m.throughput_per_1k_ticks(),   // THROUGHPUT
+            m.mean_cycle_time(),           // MEAN_CYCLE
+            m.p95_cycle_time() as f64,     // P95
+            m.utilisation(),               // UTIL
+            m.mean_backlog(),              // MEAN_BACKLOG
+            m.deadlock_events as f64,      // DEADLOCKS
+            m.stuck_vehicle_events as f64, // STUCK
+            m.cycles_rotated as f64,       // ROTATED
+            pending as f64,                // BACKLOG_NOW
+            busy as f64,                   // BUSY_NOW
+            wip as f64,                    // WIP
+            cap as f64,                    // WIP_CAP
+            m.arrivals_deferred as f64,    // DEFERRED
+            m.mean_boat_fill(),            // BOAT_FILL
         ];
     }
 
@@ -472,17 +473,16 @@ accessor!(oht_veh_count, usize, |s| s.snap.veh_x.len());
 accessor!(oht_veh_x, *const u16, |s| s.snap.veh_x.as_ptr());
 accessor!(oht_veh_y, *const u16, |s| s.snap.veh_y.as_ptr());
 accessor!(oht_veh_heading, *const u8, |s| s.snap.veh_heading.as_ptr());
-accessor!(oht_veh_carrying, *const u8, |s| s.snap.veh_carrying.as_ptr());
+accessor!(oht_veh_carrying, *const u8, |s| s
+    .snap
+    .veh_carrying
+    .as_ptr());
 accessor!(oht_veh_state, *const u8, |s| s.snap.veh_state.as_ptr());
 
 accessor!(oht_machine_count, usize, |s| s.snap.machine_load.len());
 accessor!(oht_machine_load, *const u16, |s| s
     .snap
     .machine_load
-    .as_ptr());
-accessor!(oht_machine_starvation, *const f32, |s| s
-    .snap
-    .machine_starvation
     .as_ptr());
 
 accessor!(oht_cell_count, usize, |s| s.world.congestion.len());
@@ -503,21 +503,29 @@ accessor!(oht_lot_count, usize, |s| s.lots.id.len());
 accessor!(oht_lot_id, *const u32, |s| s.lots.id.as_ptr());
 accessor!(oht_lot_recipe, *const u8, |s| s.lots.recipe.as_ptr());
 accessor!(oht_lot_step, *const u8, |s| s.lots.step.as_ptr());
-accessor!(oht_lot_steps_total, *const u8, |s| s.lots.steps_total.as_ptr());
+accessor!(oht_lot_steps_total, *const u8, |s| s
+    .lots
+    .steps_total
+    .as_ptr());
 accessor!(oht_lot_place, *const u8, |s| s.lots.place.as_ptr());
 accessor!(oht_lot_a, *const u16, |s| s.lots.a.as_ptr());
 accessor!(oht_lot_b, *const u16, |s| s.lots.b.as_ptr());
 accessor!(oht_lot_wait, *const u32, |s| s.lots.wait.as_ptr());
 accessor!(oht_lot_priority, *const f32, |s| s.lots.priority.as_ptr());
 
-accessor!(oht_veh_target_machine, *const i16, |s| s.targets.machine.as_ptr());
+accessor!(oht_veh_target_machine, *const i16, |s| s
+    .targets
+    .machine
+    .as_ptr());
 accessor!(oht_veh_target_port, *const i16, |s| s.targets.port.as_ptr());
 accessor!(oht_veh_lot, *const i32, |s| s.targets.lot.as_ptr());
 
 accessor!(oht_port_count, usize, |s| s.port_lot.len());
 accessor!(oht_port_lot, *const i32, |s| s.port_lot.as_ptr());
 
-accessor!(oht_machine_idle_ticks, *const u32, |s| s.machine_idle.as_ptr());
+accessor!(oht_machine_idle_ticks, *const u32, |s| s
+    .machine_idle
+    .as_ptr());
 accessor!(oht_machine_launch_in, *const i32, |s| s
     .machine_launch_in
     .as_ptr());
@@ -550,7 +558,12 @@ pub unsafe extern "C" fn oht_veh_route(sim: *const Sim, v: usize) -> *const usiz
 #[no_mangle]
 pub unsafe extern "C" fn oht_veh_route_len(sim: *const Sim, v: usize) -> usize {
     match sim.as_ref() {
-        Some(s) => s.world.vehicles.get(v).map(|veh| veh.route.len()).unwrap_or(0),
+        Some(s) => s
+            .world
+            .vehicles
+            .get(v)
+            .map(|veh| veh.route.len())
+            .unwrap_or(0),
         None => 0,
     }
 }

@@ -154,8 +154,17 @@ impl Grid {
         out
     }
 
-    /// Number of distinct exits. >1 means a diverge point.
-    pub fn out_degree(&self, c: CellId) -> usize {
-        self.exits(c).len()
+    /// The direction of a one-cell step from `from` to `to`, or `None` if
+    /// the two are not orthogonal neighbours.
+    pub fn direction(&self, from: CellId, to: CellId) -> Option<Dir> {
+        let (fx, fy) = self.xy(from);
+        let (tx, ty) = self.xy(to);
+        match (tx as i64 - fx as i64, ty as i64 - fy as i64) {
+            (0, -1) => Some(Dir::North),
+            (1, 0) => Some(Dir::East),
+            (0, 1) => Some(Dir::South),
+            (-1, 0) => Some(Dir::West),
+            _ => None,
+        }
     }
 }

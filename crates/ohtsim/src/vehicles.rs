@@ -10,7 +10,7 @@
 use crate::geom::{manoeuvre, CellId, Manoeuvre};
 use crate::model::{LotState, MachineId, VehState, VehicleId};
 use crate::policy::IdleMode;
-use crate::world::{heading_between, World};
+use crate::world::World;
 
 impl World {
     /// State transitions for vehicles that are free to act.
@@ -112,9 +112,7 @@ impl World {
     }
 
     fn maybe_reposition(&mut self, v: VehicleId) {
-        if self.vehicles[v].state == VehState::Repositioning
-            && !self.vehicles[v].route.is_empty()
-        {
+        if self.vehicles[v].state == VehState::Repositioning && !self.vehicles[v].route.is_empty() {
             return;
         }
         self.idle_ticks_of[v] = self.idle_ticks_of[v].saturating_add(1);
@@ -236,13 +234,8 @@ impl World {
                 if targets.len() == free_parking.len() {
                     None
                 } else {
-                    self.router.route(
-                        &self.congestion,
-                        &prof,
-                        cell,
-                        heading,
-                        &free_parking,
-                    )
+                    self.router
+                        .route(&self.congestion, &prof, cell, heading, &free_parking)
                 }
             });
         if let Some(r) = route {
@@ -300,8 +293,8 @@ impl World {
             let veh = &self.vehicles[v];
             // Loaded and long-waiting vehicles win contested cells. This is the
             // merge rule; swapping it for pure FIFO changes fab behaviour a lot.
-            priority[v] = -(veh.blocked_ticks as i64) * 10
-                - if veh.carrying.is_some() { 5 } else { 0 };
+            priority[v] =
+                -(veh.blocked_ticks as i64) * 10 - if veh.carrying.is_some() { 5 } else { 0 };
             if veh.ready_in > 0 {
                 continue;
             }
@@ -316,7 +309,7 @@ impl World {
         for (v, dest) in &result.moves {
             let src = self.vehicles[*v].cell;
             let old_heading = self.vehicles[*v].heading;
-            let new_heading = heading_between(&self.grid, src, *dest).unwrap_or(old_heading);
+            let new_heading = self.grid.direction(src, *dest).unwrap_or(old_heading);
             let cost = match manoeuvre(old_heading, new_heading) {
                 Manoeuvre::Straight => self.policy.kinematics.straight_ticks,
                 Manoeuvre::Curve => self.policy.kinematics.curve_ticks,

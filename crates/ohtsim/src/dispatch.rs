@@ -6,7 +6,6 @@
 //! step — that is where load balancing lives.
 
 use crate::geom::{Grid, ALL_DIRS};
-use crate::metrics::Metrics;
 use crate::model::{Job, JobId, Lot, Machine, MachineId, PortId, PortKind, Vehicle, VehicleId};
 use crate::policy::{DispatchWeights, RouteWeights};
 use crate::routing::{state_index, Router};
@@ -44,7 +43,6 @@ pub fn plan(
     rw: &RouteWeights,
     now: u64,
     router: &mut Router,
-    _metrics: &Metrics,
 ) -> Vec<Assignment> {
     let idle: Vec<VehicleId> = vehicles
         .iter()
@@ -114,8 +112,8 @@ pub fn plan(
         // Terms independent of vehicle and destination.
         let wait = lot.wait_ticks(now) as f32;
         let steps_left = lot.recipe.len().saturating_sub(lot.step) as f32;
-        let lot_term = -dw.lot_wait * wait - dw.lot_priority * lot.priority
-            + dw.steps_remaining * steps_left;
+        let lot_term =
+            -dw.lot_wait * wait - dw.lot_priority * lot.priority + dw.steps_remaining * steps_left;
 
         for (m_id, m) in machines.iter().enumerate() {
             if m.kind != kind {
@@ -182,13 +180,7 @@ pub fn plan(
         }
         let veh = &vehicles[c.vehicle];
         let pickup_cell = machines[jobs[c.job].from.0].ports[jobs[c.job].from.1].cell;
-        let path = match router.route(
-            congestion,
-            rw,
-            veh.cell,
-            veh.heading,
-            &[pickup_cell],
-        ) {
+        let path = match router.route(congestion, rw, veh.cell, veh.heading, &[pickup_cell]) {
             Some(r) => r.path,
             None => continue,
         };

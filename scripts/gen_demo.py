@@ -1,13 +1,13 @@
 """
-demo_loop v2.
+Generate maps/demo_loop.json -- the small single-loop map.
 
-Fixes from the reference run:
-  - parking now sits on SPURS, not on the main line. An idle vehicle on the
-    loop blocks it permanently, which gridlocked the whole fab.
-  - tool capacity rebalanced so litho is a real but survivable bottleneck.
+Parking sits on SPURS, not on the main line: an idle vehicle on the loop blocks
+it permanently, which gridlocked the whole fab in the first version. A spur is
+a short branch that leaves the loop and rejoins it, so the main line stays
+passable while a vehicle sits on the branch. Tool counts are balanced so litho
+is a real but survivable bottleneck.
 
-A spur is a short branch that leaves the loop and rejoins it, so the main line
-stays passable while a vehicle sits on the branch.
+    python3 scripts/gen_demo.py [--force]
 """
 import json, os, sys
 
