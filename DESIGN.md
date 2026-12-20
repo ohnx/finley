@@ -420,13 +420,15 @@ map passed the generator's own connectivity check and was rejected by the Rust
 validator for exit bits pointing off the edge of the grid, which is why there is
 now a test asserting both shipped maps validate.
 
-**The flow.** One recipe, 68 moves: deposition x16, litho x13, clean x13,
-etch x8, cmp x7, furnace x5, implant x5, and one visit to test. It is
-reentrant by construction — a lot returns to litho thirteen times — which is
-what makes the fab a circular-dependency machine and the WIP cap load-bearing.
-The tool mix is set against that: five litho tools at 108 ticks each, three
-deposition at 48, two each of etch/cmp/implant/clean, two furnaces at 288 ticks
-with capacity 4, and one test station.
+**The flow.** One recipe, 69 moves: deposition x16, clean x14, litho x13,
+etch x8, cmp x7, furnace x5, implant x5, and one visit to test. That is the
+specified 68 plus a clean between two back-to-back furnace steps, which batching
+turned out to need (see "The batch furnace" below). It is reentrant by
+construction — a lot returns to litho thirteen times — which is what makes the
+fab a circular-dependency machine and the WIP cap load-bearing. The tool mix is
+set against that: five litho tools at 108 ticks each, three deposition at 48,
+two each of etch/cmp/implant/clean, two batch furnaces running boats of four for
+288 ticks, and one test station.
 
 **The time scale.** One tick is **five seconds**, recorded as `tick_seconds` in
 the scenario. The core never reads it; it exists so the UI can put a duration
@@ -439,11 +441,11 @@ premise is that the ratio is high enough for the fleet to have slack and low
 enough that transport still binds.
 
 **Where it lands.** 30 vehicles, cap 32, arrivals 4.0/1000. Litho and the fleet
-are both busy around 71%, mean cycle time is about 12,000 ticks (17 hours), and
-throughput is 2.56 lots per 1000 ticks — about 44 a day.
+are both busy around 68% and the furnaces 92%, mean cycle time is about 12,450
+ticks (17 hours), and throughput is 2.43 lots per 1000 ticks — about 42 a day.
 
 And, the point of the exercise, dispatch now has candidates to rank. Measured
-inside `dispatch::plan` over 120,000 ticks:
+inside `dispatch::plan` over 120,000 ticks, before batching:
 
 | | demo loop | fab, cap 32 |
 |---|---|---|
@@ -461,27 +463,31 @@ per call moves from 32.1 down to 16.5.
 
 ### The cap is a cliff
 
-Sweeping the cap over 1 000 000 ticks and twelve seeds:
+Sweeping the cap over 1 000 000 ticks and twelve seeds, with the batch furnace:
 
 | cap | throughput /1k | p95 cycle | vehicles busy | seeds that wedged |
 |---|---|---|---|---|
-| 28 | 2.34 | 11,862 | 64.4% | 0/12 |
-| 30 | 2.46 | 12,105 | 68.0% | 0/12 |
-| **32** | **2.56** | **12,354** | **71.2%** | **0/12** |
-| 34 | 2.66 | 12,633 | 74.3% | 0/12 |
-| 36 | 2.75 | 12,949 | 77.0% | **2/12** |
+| 28 | 2.21 | 12,670 | 61.8% | 0/12 |
+| 30 | 2.32 | 12,903 | 65.1% | 0/12 |
+| **32** | **2.43** | **13,143** | **68.4%** | **0/12** |
+| 34 | 2.53 | 13,417 | 71.3% | 0/12 |
+| 36 | 2.62 | 13,717 | 74.1% | 0/12 |
+| 40 | 2.65 | 14,437 | 77.4% | 5/48 |
 
-(Averaged over the seeds that survived; a wedged run completes nothing after it
-dies, so including it would mix two different questions.)
+(The 40 row is 200 000 ticks and 48 seeds, as is a check that 32 and 36 stay
+clean on all 48. Throughput is averaged over the seeds that survived; a wedged
+run completes nothing after it dies, so including it would mix two different
+questions.)
 
 Nothing degrades on the approach — throughput rises monotonically right up to
-the edge, and one of the two seeds that die at 36 dies at tick 13,294, during
-the fill transient, then stays wedged for the remaining 986,707 ticks. This is
-the same failure the demo map had, and it is why a cap tuned on one seed is a
-cap tuned on one coin flip: at 36 the fab looked clean on the shipped seed for a
-million ticks, and it was the *sweep's* noise figure that gave it away — a
-seed-to-seed spread of ±1.34 on a mean of 1.79 is not noise, it is one run in
-three having died.
+the edge, and three of the five seeds that die at 40 die by tick 17,000,
+during the fill transient, and stay wedged; the other two last until 75,000 and
+132,000. Before batching the edge
+was lower: 36 wedged two seeds in twelve, one of them at tick 13,294. Either
+way it is why a cap tuned on one seed is a cap tuned on one coin flip: at 36
+the old fab looked clean on the shipped seed for a million ticks, and it was the
+*sweep's* noise figure that gave it away — a seed-to-seed spread of ±1.34 on a
+mean of 1.79 is not noise, it is one run in three having died.
 
 Two consequences. `wip_cap` ships below the edge with margin rather than at the
 throughput maximum. And `tests/integration.rs` runs six seeds through the fill
@@ -637,7 +643,7 @@ transport binds instead (18 vehicles: fleet 97.6% busy, litho 64%), and sweeping
 there changes nothing. The ranges at 18 are if anything *smaller*. So the
 flatness is not the map, and not the regime.
 
-The structural reason is that every lot needs the same 68 moves on a symmetric
+The structural reason is that every lot needs the same moves on a symmetric
 grid, so dispatch cannot change how much transport work exists — only how much
 *empty* travel is spent getting to it. `travel_to_pickup` is precisely the term
 that controls empty travel, which is why it is the one term that matters, and
@@ -649,7 +655,8 @@ What would give the other criteria something to say is **heterogeneity** — a
 reason to prefer one lot or one destination over another:
 
 - a **batch furnace** makes `dest_queue` mean something, because a fuller batch
-  is genuinely better and waiting for one is a real trade;
+  is genuinely better and waiting for one is a real trade — or so this said
+  before it was built; on this fab it is neither (see "The batch furnace");
 - an **implant changeover penalty** makes destination choice mean something,
   because two tools of the same kind stop being interchangeable;
 - a **clean queue-time window** makes `lot_wait` and `lot_priority` mean
@@ -674,6 +681,98 @@ never decides to move and the dwell timer never gates anything, which is why its
 runs come out bit-identical. Under `Preposition` it is live — on the demo map,
 8.54 down to 8.48 across the range.
 
+## The batch furnace
+
+The first of the four mechanics. A machine with `"batch": true` in the map is
+a batch tool and its `capacity` is the size of its boat; both fab furnaces are,
+with boats of four and 288-tick runs. The lots in a boat go into the tube
+together, run together and come out together, and the tube takes no new boat
+until the last lot of the old one is on an out-port. Lots move off the load
+ports into the tool whenever the next boat has room, including while the tube
+is running — the internal FOUP stocker every production furnace has. A boat
+launches once the tube is empty and the boat is either full or its oldest lot
+has waited `batch.max_wait` ticks. That last is policy, not map: how long to
+wait for company is a scheduling decision, not a property of the furnace.
+
+### The first version wedged at a WIP of 20
+
+As first written, lots could only enter an empty tube. Over 200 000 ticks and
+twelve seeds that wedged the fab at every cap tried — two seeds of twelve at a
+cap of 20, nine at the shipped 32, which before batching had run a million ticks
+clean on all twelve.
+
+The wedged state was the same every time. The recipe had a furnace step
+straight after a furnace step, so a finished boat's lots wanted *a* furnace
+again. Each furnace had a finished lot inside that could not leave, because both
+its out-ports held lots waiting for a furnace; and each furnace's in-ports held
+lots that could not enter a closed tube. A boat of four with two out-ports
+always leaves two lots inside until the first two are collected, so a closed
+tube holds its in-ports hostage to two transport moves — and here, those moves
+needed a furnace in-port.
+
+Two changes, measured over a million ticks and twelve seeds at 30 vehicles:
+
+1. **Take lots in during a run.** With the stocker nothing wedged at caps 30 to
+   34, but one seed in twelve still wedged at 28, at tick 9,000. Same shape, one
+   size larger: both stockers full, both tubes holding a finished lot behind
+   out-ports full of furnace-bound lots.
+2. **A clean between the two furnace steps.** A step that feeds itself can fill
+   itself: lots leaving a furnace for a furnace compete for the very places
+   that have to empty before they can leave. Pre-furnace cleans are standard practice
+   anyway, and the queue-time window still to come is a clean-to-furnace rule
+   that the second of those steps had no clean for. With it, nothing wedges at
+   caps 28 to 36 — the table in "The cap is a cliff" — so the edge moved *up*
+   from where it was before batching.
+
+Reproducing the wedge took a dump of every tool's ports, stocker and tube at
+the moment the detector fired, with the next step each lot wanted. The cycle is
+readable straight off it, which is worth keeping in mind for the map editor: a
+deadlock report that names the tools and what their lots are waiting for would
+let a player see the same thing.
+
+### What batching costs
+
+At the shipped cap over a million ticks and twelve seeds, throughput goes from
+2.56 to 2.43 lots per 1000 ticks and mean cycle time from 11,717 to 12,452.
+About a sixth of that is the extra clean move (2.45 before it was added, with
+the stocker); the rest is lots waiting for a tube. The furnaces are busy 92%
+of the time running boats a mean of 1.98 lots full.
+
+### The timer is a cost, not a trade
+
+Sweeping `batch.max_wait` at the shipped cap, 200 000 ticks and twelve seeds,
+against a noise floor of ±0.01:
+
+| max_wait | throughput /1k | mean cycle | mean boat | furnace busy |
+|---|---|---|---|---|
+| 0 | 2.33 | 12,432 | 1.93 | 94.1% |
+| **60** | **2.32** | **12,449** | **1.98** | **91.5%** |
+| 120 | 2.32 | 12,473 | 2.06 | 88.1% |
+| 240 | 2.29 | 12,637 | 2.35 | 77.6% |
+| 480 | 2.25 | 12,913 | 3.32 | 57.9% |
+| 960 | 2.23 | 13,008 | 3.90 | 50.8% |
+
+Waiting does what it is meant to — at 960 boats are twice as full and the
+furnaces work half as hard — and every tick of it is a loss. Launching at once
+is best, and 60 to 120 are within noise of it. Two things take the trade away.
+A lot that arrives while the tube is running joins the next boat whatever the
+timer says, so under load boats fill themselves and the timer only ever governs
+a *free* tube, which has nothing better to do than run. And with two furnaces, a
+lot that just misses one boat usually finds the other tube. Furnace time is not
+what limits this fab — the WIP cap is — so saving it buys nothing, while the
+lots waiting for company are pure cycle time. For the timer to pay, the
+furnaces would have to be the binding constraint *and* arrivals sparse enough
+that boats do not fill on their own; this fab is neither.
+
+The default is 60 rather than 0 so a boat waiting for company is something you
+can watch happen. It costs nothing measurable.
+
+A dispatch weight went with it at first: `batch_fill`, preferring the furnace
+whose next boat was fuller, as the counterweight to `dest_queue` reading a
+part-full boat as a queue. Swept from 0 to 32 at waits of 60 and 240 it moved
+throughput by less than 0.01 everywhere, and it was removed — with two
+furnaces, dispatch almost never has two loading boats to choose between.
+
 ## Open questions
 
 1. ~~Run the sensitivity sweep on the fab map.~~ Done, and the answer is that
@@ -684,10 +783,12 @@ runs come out bit-identical. Under `Preposition` it is live — on the demo map,
    Then **retune the shipped policies so they show a tradeoff**: on the demo map
    `starvation_biased` dominates `default` on every axis, so the two presets
    illustrate no choice at all.
-3. **The four fab mechanics that are specified but not built**, each of which
-   turns a scheduling question into a real one:
-   - batch furnace — hold N lots, run when full or when a timer expires, so
-     waiting for a fuller batch trades cycle time against tool time;
+3. **The four fab mechanics in the spec**, each meant to turn a scheduling
+   question into a real one:
+   - ~~batch furnace — hold N lots, run when full or when a timer expires, so
+     waiting for a fuller batch trades cycle time against tool time.~~ Built;
+     on this fab the timer turned out to be a cost rather than a trade — see
+     "The batch furnace";
    - implant changeover — a setup penalty when the recipe species changes, so
      grouping like-with-like has value;
    - clean queue-time windows — a lot that misses its window after clean is

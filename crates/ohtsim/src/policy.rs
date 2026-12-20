@@ -88,6 +88,24 @@ impl Default for IdlePolicy {
     }
 }
 
+/// How batch tools decide to launch a part-full boat.
+#[derive(Clone, Debug)]
+pub struct BatchPolicy {
+    /// Ticks the oldest lot waiting for a boat may wait before the boat
+    /// launches however full it is. A full boat launches as soon as the tube
+    /// is free. Short waits keep lots moving but run the furnace part-empty,
+    /// and a boat a quarter full is a quarter of the furnace's capacity; long
+    /// waits fill boats with lots sitting idle. On the shipped fab launching
+    /// at once is best, because boats fill themselves while the tube runs.
+    pub max_wait: u32,
+}
+
+impl Default for BatchPolicy {
+    fn default() -> Self {
+        BatchPolicy { max_wait: 60 }
+    }
+}
+
 /// Physical constants. Not player-tunable in the game, but useful for
 /// experiments and for matching a real fab's numbers.
 #[derive(Clone, Debug)]
@@ -133,6 +151,7 @@ pub enum Trigger {
 pub struct Policy {
     pub profiles: Vec<Profile>,
     pub idle: IdlePolicy,
+    pub batch: BatchPolicy,
     pub kinematics: Kinematics,
     /// Decay factor for the per-cell congestion EMA, in [0,1).
     pub congestion_decay: f32,
@@ -150,6 +169,7 @@ impl Default for Policy {
                 route: RouteWeights::default(),
             }],
             idle: IdlePolicy::default(),
+            batch: BatchPolicy::default(),
             kinematics: Kinematics::default(),
             congestion_decay: 0.98,
             stuck_threshold: 200,

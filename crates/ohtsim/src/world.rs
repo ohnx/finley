@@ -208,26 +208,8 @@ impl World {
                 continue;
             }
 
-            // Pull waiting lots off input ports while capacity allows.
-            loop {
-                let m = &self.machines[m_id];
-                if m.in_process.len() >= m.capacity {
-                    break;
-                }
-                let slot = m
-                    .ports
-                    .iter()
-                    .enumerate()
-                    .find(|(_, p)| p.kind == PortKind::Input && p.lot.is_some())
-                    .map(|(i, p)| (i, p.lot.unwrap()));
-                let (port_id, lot_id) = match slot {
-                    Some(s) => s,
-                    None => break,
-                };
-                let ticks = self.machines[m_id].process_ticks;
-                self.machines[m_id].ports[port_id].lot = None;
-                self.machines[m_id].in_process.push((lot_id, ticks));
-                self.lots[lot_id].state = LotState::Processing(m_id);
+            if !self.machines[m_id].batch {
+                self.load_from_ports(m_id);
             }
 
             // Advance work in progress.
@@ -275,6 +257,12 @@ impl World {
             }
             self.machines[m_id].in_process = still;
 
+            // After retiring, not before: a boat that came due during a run
+            // goes in on the tick the tube empties rather than the one after.
+            if self.machines[m_id].batch {
+                self.load_boat(m_id, now);
+            }
+
             // Starvation signal.
             let m = &self.machines[m_id];
             let starved = m.in_process.is_empty() && !m.is_terminal();
@@ -284,6 +272,67 @@ impl World {
             if starved {
                 self.machines[m_id].idle_ticks += 1;
                 self.metrics.machine_idle_ticks[m_id] += 1;
+            }
+        }
+    }
+
+    /// Pull waiting lots off the input ports while capacity allows.
+    fn load_from_ports(&mut self, m_id: MachineId) {
+        let m = &mut self.machines[m_id];
+        for port in m.ports.iter_mut() {
+            if m.in_process.len() >= m.capacity {
+                break;
+            }
+            if port.kind != PortKind::Input {
+                continue;
+            }
+            if let Some(lot) = port.lot.take() {
+                m.in_process.push((lot, m.process_ticks));
+                self.lots[lot].state = LotState::Processing(m_id);
+            }
+        }
+    }
+
+    /// A batch tool's loading cycle. Lots move off the input ports into the
+    /// tool as long as the next boat has room for them -- even while the tube
+    /// is running, the way a real furnace's internal stocker takes FOUPs off
+    /// its load ports during a run. The boat launches once the tube is empty
+    /// and it is either full or its oldest lot has waited `max_wait`.
+    ///
+    /// Taking lots in during a run matters for more than speed. When lots
+    /// could only enter an empty tube, a furnace with a finished lot stuck
+    /// behind full out-ports kept its in-ports full too, and two furnaces
+    /// waiting on each other wedged the fab at a WIP of 20. DESIGN.md, "The
+    /// batch furnace", has the rest.
+    fn load_boat(&mut self, m_id: MachineId, now: u64) {
+        let max_wait = self.policy.batch.max_wait as u64;
+        let m = &mut self.machines[m_id];
+        for port in m.ports.iter_mut() {
+            if m.staged.len() >= m.capacity {
+                break;
+            }
+            if port.kind != PortKind::Input {
+                continue;
+            }
+            if let Some(lot) = port.lot.take() {
+                if m.staged.is_empty() {
+                    m.boat_opened = now;
+                }
+                m.staged.push(lot);
+                self.lots[lot].state = LotState::Staged(m_id);
+            }
+        }
+        if !m.in_process.is_empty() || m.staged.is_empty() {
+            return;
+        }
+        let full = m.staged.len() >= m.capacity;
+        if full || now - m.boat_opened >= max_wait {
+            self.metrics.boats_launched += 1;
+            self.metrics.boat_lots += m.staged.len() as u64;
+            let ticks = m.process_ticks;
+            for lot in m.staged.drain(..) {
+                m.in_process.push((lot, ticks));
+                self.lots[lot].state = LotState::Processing(m_id);
             }
         }
     }

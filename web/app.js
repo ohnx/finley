@@ -47,13 +47,14 @@ const VEH_LABEL = ["parked", "fetching", "hoisting up",
                    "delivering", "hoisting down", "repositioning"];
 
 // Lot placement, matching LOT_* in crates/ohtsim-wasm/src/lib.rs.
-const AT_PORT = 0, IN_TRANSIT = 1, PROCESSING = 2, BLOCKED = 3;
+const AT_PORT = 0, IN_TRANSIT = 1, PROCESSING = 2, BLOCKED = 3, STAGED = 4;
 
 // Must match METRIC_COUNT and the block built in crates/ohtsim-wasm/src/lib.rs.
 const M = {
   TICK: 0, CREATED: 1, COMPLETED: 2, THROUGHPUT: 3, MEAN_CYCLE: 4, P95: 5,
   UTIL: 6, MEAN_BACKLOG: 7, DEADLOCKS: 8, STUCK: 9, ROTATED: 10,
   BACKLOG_NOW: 11, BUSY_NOW: 12, WIP: 13, WIP_CAP: 14, DEFERRED: 15,
+  BOAT_FILL: 16,
 };
 
 // Slider stop -> ticks advanced per animation frame. Sub-1 values are
@@ -72,7 +73,8 @@ const PALETTE_KEYS = [
   "--select", "--select-halo",
   "--heat-low", "--heat-high",
   "--m-source", "--m-sink", "--m-litho", "--m-etch", "--m-cmp", "--m-metro",
-  "--m-other",
+  "--m-deposition", "--m-clean", "--m-implant", "--m-furnace", "--m-test",
+  "--m-other", "--accent",
 ];
 
 function readPalette() {
@@ -150,6 +152,8 @@ class Sim {
       n,
       load: this.view(Uint16Array, this.e.oht_machine_load, n),
       starvation: this.view(Float32Array, this.e.oht_machine_starvation, n),
+      // Batch tools: ticks until a part-full boat may launch, -1 if none.
+      launchIn: this.view(Int32Array, this.e.oht_machine_launch_in, n),
     };
   }
 
@@ -243,7 +247,7 @@ class Renderer {
     this.h = h;
   }
 
-  draw(sim, sel) {
+  draw(sim, sel, boats) {
     const { ctx } = this;
     const v = sim.vehicles();
     this.lastVehicles = v;
@@ -254,6 +258,7 @@ class Renderer {
     this.drawTrack();
     if (sel.oht >= 0) this.drawRoute(sim, sel.oht, v);
     this.drawPorts(sim.ports());
+    this.drawBoats(boats);
     this.drawVehicles(v, sel);
     this.drawSelection(sim, sel, v);
   }
@@ -481,6 +486,36 @@ class Renderer {
     }
   }
 
+  /// A batch tool as two rows of slots around its name: the tube above, rust
+  /// for each lot running in it, and the next boat below, a FOUP box -- the
+  /// same one a lot on a bay is drawn as -- for each lot waiting to go in.
+  /// Empty slots are outlines, so a furnace running half-empty shows as such.
+  drawBoats(boats) {
+    const { ctx, cell, p } = this;
+    const s = cell * 0.26, gap = 3, pad = cell * 0.22;
+    this.map.machines.forEach((m, i) => {
+      if (!m.batch) return;
+      const n = m.capacity;
+      const x0 = (m.x + m.w / 2) * cell - (n * s + (n - 1) * gap) / 2;
+      const rows = [
+        [m.y * cell + pad, boats.tube[i], p["--accent"]],
+        [(m.y + m.h) * cell - pad - s, boats.boat[i], p["--carry"]],
+      ];
+      for (const [y, full, fill] of rows) {
+        for (let k = 0; k < n; k++) {
+          const x = x0 + k * (s + gap);
+          if (k < full) {
+            ctx.fillStyle = fill;
+            ctx.fillRect(x, y, s, s);
+          }
+          ctx.strokeStyle = p[k < full ? "--carry-edge" : "--machine-edge"];
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+        }
+      }
+    });
+  }
+
   drawVehicles(v, sel) {
     const { ctx, cell, p } = this;
     for (let i = 0; i < v.n; i++) {
@@ -554,6 +589,9 @@ function lotPlace(map, lots, i, veh) {
   if (place === PROCESSING) {
     return { text: `processing in ${map.machines[a].name}`, cell: null };
   }
+  if (place === STAGED) {
+    return { text: `waiting for a batch in ${map.machines[a].name}`, cell: null };
+  }
   if (place === BLOCKED) {
     // Finished, but the tool cannot hand it out because every out-port is
     // full. The tool is now stalled behind it.
@@ -571,6 +609,21 @@ function lotPlace(map, lots, i, veh) {
           `${machine.name} ${port.kind}`,
     cell: port.cell[1] * map.width + port.cell[0],
   };
+}
+
+/// Per tool: lots in the running tube, and lots waiting for the next boat.
+/// Only batch tools have either; counted from the lot list, which already
+/// says where every lot is, rather than shipping two more arrays per frame.
+function boatCounts(map, lots) {
+  const tube = new Uint8Array(map.machines.length);
+  const boat = new Uint8Array(map.machines.length);
+  for (let i = 0; i < lots.n; i++) {
+    const m = lots.a[i];
+    if (!map.machines[m]?.batch) continue;
+    if (lots.place[i] === STAGED) boat[m]++;
+    else if (lots.place[i] === PROCESSING || lots.place[i] === BLOCKED) tube[m]++;
+  }
+  return { tube, boat };
 }
 
 function pips(step, total) {
@@ -665,7 +718,20 @@ function renderOhts(map, veh, targets, sim, sel) {
   $("ohts").innerHTML = rows.join("");
 }
 
-function renderMachines(map, mach, idle, tick) {
+/// A batch tool's state in words: what the tube is doing and how far the next
+/// boat has got.
+function boatLine(m, i, boats, launchIn) {
+  const running = boats.tube[i], waiting = boats.boat[i];
+  const tube = running ? `running ${running}/${m.capacity}` : "tube empty";
+  let next = `next boat ${waiting}/${m.capacity}`;
+  if (waiting && running) next += ", goes in when the tube is free";
+  else if (waiting && launchIn[i] > 0) {
+    next += `, launches in ${TICK_SECONDS ? dur(launchIn[i]) : `${fmt(launchIn[i])}t`} or when full`;
+  }
+  return `<div class="sub">${tube} · ${next}</div>`;
+}
+
+function renderMachines(map, mach, idle, tick, boats) {
   $("machines").innerHTML = map.machines.map((m, i) => {
     // Nothing is ever "in process" at a source or a sink, so the idle counter
     // never advances for them and a utilisation figure would read a
@@ -680,6 +746,7 @@ function renderMachines(map, mach, idle, tick) {
       </div>
       ${util === null ? "" :
         `<div class="bar util"><i style="width:${Math.max(0, util) * 100}%"></i></div>`}
+      ${m.batch ? boatLine(m, i, boats, mach.launchIn) : ""}
     </li>`;
   }).join("");
 }
@@ -794,7 +861,7 @@ function renderHistogram(canvas, cycles) {
     `worst ${fmt(max)} ticks${clock}`;
 }
 
-function renderMetrics(m) {
+function renderMetrics(m, batching) {
   const cap = m[M.WIP_CAP];
   const rows = [
     // WIP first: it is the setting that decides whether the fab runs at all.
@@ -810,6 +877,7 @@ function renderMetrics(m) {
       ? `${fmt(m[M.MEAN_CYCLE])} ticks · ${dur(m[M.MEAN_CYCLE])}`
       : `${fmt(m[M.MEAN_CYCLE])} ticks`],
     ["utilisation", `${fmt(m[M.UTIL] * 100, 1)}%`],
+    ...(batching ? [["boat fill (mean)", m[M.BOAT_FILL] ? fmt(m[M.BOAT_FILL], 2) : "—"]] : []),
     ["vehicles busy", fmt(m[M.BUSY_NOW])],
     ["backlog now", fmt(m[M.BACKLOG_NOW])],
     ["backlog mean", fmt(m[M.MEAN_BACKLOG], 2)],
@@ -901,18 +969,19 @@ async function main() {
     // The canvas rings the followed lot whichever tab is showing, so its
     // position is resolved every frame; the list itself only when visible.
     const lots = sim.lots();
+    const boats = boatCounts(map, lots);
     sel.lotCell = followedLotCell(map, lots, veh, sel);
     if (tab === "lots") renderLots(map, recipes, lots, veh, sel);
 
     if (tab === "ohts") renderOhts(map, veh, sim.targets(), sim, sel);
     if (tab === "machines") {
-      renderMachines(map, sim.machines(), sim.machineIdle(), metrics[M.TICK]);
+      renderMachines(map, sim.machines(), sim.machineIdle(), metrics[M.TICK], boats);
     }
     if (tab === "stats") {
       renderHistogram($("hist"), sim.cycles());
-      renderMetrics(metrics);
+      renderMetrics(metrics, map.machines.some((m) => m.batch));
     }
-    renderer.draw(sim, sel);
+    renderer.draw(sim, sel, boats);
   }
 
   function frame() {

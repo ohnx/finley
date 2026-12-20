@@ -1337,6 +1337,7 @@
    "h": 2,
    "process_ticks": 288,
    "capacity": 4,
+   "batch": true,
    "ports": [
     {
      "kind": "in",
@@ -1377,6 +1378,7 @@
    "h": 2,
    "process_ticks": 288,
    "capacity": 4,
+   "batch": true,
    "ports": [
     {
      "kind": "in",

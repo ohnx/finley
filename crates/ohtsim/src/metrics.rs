@@ -35,6 +35,11 @@ pub struct Metrics {
     /// vehicle in a bad spot can trigger recovery repeatedly.
     pub stuck_vehicle_events: u64,
     pub cycles_rotated: u64,
+    /// Boats launched by batch tools, and the lots they carried between them.
+    /// Their ratio is the mean boat fill: the number a max-wait policy is
+    /// trading against lot waiting time.
+    pub boats_launched: u64,
+    pub boat_lots: u64,
     /// Running total of the unassigned-job backlog, sampled every tick. A
     /// total rather than the samples: nothing needs the distribution, and
     /// keeping one entry per tick meant both unbounded memory and a mean that
@@ -64,6 +69,14 @@ fn percentile(sorted: &[u64], p: f64) -> u64 {
 }
 
 impl Metrics {
+    /// Mean lots per boat launched, or 0 before the first launch.
+    pub fn mean_boat_fill(&self) -> f64 {
+        if self.boats_launched == 0 {
+            return 0.0;
+        }
+        self.boat_lots as f64 / self.boats_launched as f64
+    }
+
     pub fn throughput_per_1k_ticks(&self) -> f64 {
         if self.ticks == 0 {
             return 0.0;

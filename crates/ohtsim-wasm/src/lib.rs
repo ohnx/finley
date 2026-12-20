@@ -40,10 +40,10 @@ fn set_error(msg: String) {
 
 /// Number of `f64` slots in the metrics block. Keep in sync with `METRIC_*`
 /// below and with the reader in `web/app.js`.
-pub const METRIC_COUNT: usize = 16;
+pub const METRIC_COUNT: usize = 17;
 
 /// Where a lot currently sits. `LOT_AT_PORT` carries a machine and a port in
-/// `lot_a`/`lot_b`; the other two carry a machine or a vehicle in `lot_a`.
+/// `lot_a`/`lot_b`; the others carry a machine or a vehicle in `lot_a`.
 pub const LOT_AT_PORT: u8 = 0;
 pub const LOT_IN_TRANSIT: u8 = 1;
 pub const LOT_PROCESSING: u8 = 2;
@@ -52,6 +52,8 @@ pub const LOT_PROCESSING: u8 = 2;
 /// it is a distinct thing to watch, because it is where backpressure starts --
 /// the tool cannot take new work until this lot gets out.
 pub const LOT_BLOCKED: u8 = 3;
+/// Inside a batch tool, waiting for its boat to launch.
+pub const LOT_STAGED: u8 = 4;
 
 /// Per-frame view of the lots still in the fab. Done lots are dropped: the
 /// world keeps every lot it ever made, but only the live ones are worth
@@ -89,6 +91,10 @@ pub struct Sim {
     /// Cumulative ticks each machine spent with nothing in process. The UI
     /// turns this into a utilisation percentage.
     machine_idle: Vec<u32>,
+    /// Ticks until each batch tool's part-full boat may launch on its timer:
+    /// `0` once it is due, though a running tube still holds it back. `-1`
+    /// when there is no boat waiting, or the tool does not batch.
+    machine_launch_in: Vec<i32>,
     /// Completed lots' cycle times, as f64 to spare JS the BigInt dance.
     cycles: Vec<f64>,
 }
@@ -103,6 +109,19 @@ impl Sim {
         self.machine_idle.clear();
         self.machine_idle
             .extend(self.world.machines.iter().map(|m| m.idle_ticks as u32));
+
+        let now = self.world.tick_count;
+        let max_wait = self.world.policy.batch.max_wait as u64;
+        self.machine_launch_in.clear();
+        self.machine_launch_in
+            .extend(self.world.machines.iter().map(|m| {
+                if !m.staged.is_empty() {
+                    let due = m.boat_opened + max_wait;
+                    due.saturating_sub(now).min(i32::MAX as u64) as i32
+                } else {
+                    -1
+                }
+            }));
 
         // Rebuilt only when a lot has completed. Copying the whole series
         // every frame is work proportional to the length of the run, for a
@@ -135,6 +154,7 @@ impl Sim {
             self.lots.id.len() as f64,                       // WIP now
             self.world.scenario.wip_cap as f64,              // release cap
             m.arrivals_deferred as f64,
+            m.mean_boat_fill(),
         ];
     }
 
@@ -157,6 +177,7 @@ impl Sim {
                 LotState::Done => continue, // retired between refreshes
                 LotState::AtPort(m, p) => (LOT_AT_PORT, m as u16, p as u16),
                 LotState::InTransit(v) => (LOT_IN_TRANSIT, v as u16, 0),
+                LotState::Staged(m) => (LOT_STAGED, m as u16, 0),
                 LotState::Processing(m) => {
                     // Zero ticks left on the clock means the recipe step is
                     // finished and the lot is only still here because it has
@@ -318,6 +339,7 @@ pub unsafe extern "C" fn oht_new(
             targets: Targets::default(),
             port_lot: Vec::new(),
             machine_idle: Vec::new(),
+            machine_launch_in: Vec::new(),
             cycles: Vec::new(),
         })
     };
@@ -496,6 +518,9 @@ accessor!(oht_port_count, usize, |s| s.port_lot.len());
 accessor!(oht_port_lot, *const i32, |s| s.port_lot.as_ptr());
 
 accessor!(oht_machine_idle_ticks, *const u32, |s| s.machine_idle.as_ptr());
+accessor!(oht_machine_launch_in, *const i32, |s| s
+    .machine_launch_in
+    .as_ptr());
 
 accessor!(oht_cycle_count, usize, |s| s.cycles.len());
 accessor!(oht_cycle_times, *const f64, |s| s.cycles.as_ptr());

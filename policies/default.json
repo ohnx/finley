@@ -3,6 +3,7 @@
   "stuck_threshold": 200,
   "kinematics": { "straight_ticks": 1, "curve_ticks": 3, "hoist_ticks": 20 },
   "idle": { "mode": "nearest_park", "dwell_before_move": 5 },
+  "batch": { "max_wait": 60 },
   "profiles": [
     {
       "name": "default",

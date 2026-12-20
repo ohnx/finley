@@ -54,8 +54,8 @@ for x in XA:
 
 # --- tools ------------------------------------------------------------------
 # Counts come from the visit mix and the process times: litho is the bottleneck
-# and gets the most, deposition next. Furnace stands in for a batch tool with
-# capacity 4 until batching proper lands.
+# and gets the most, deposition next. The furnaces are batch tools: capacity is
+# the size of the boat, and the four lots in it run as one load.
 FLEET = [
     ("src",    "source",     0,   3),
     ("litho1", "litho",    108,   1), ("litho2", "litho", 108, 1),
@@ -89,7 +89,7 @@ for (name, kind, ticks, cap), (xi, yi) in zip(FLEET, spread):
     body = dict(x=xa + 1, y=ya + 1, w=4, h=2)
     # Four load ports per tool, which is what a real 300mm tool carries. It is
     # also what keeps the fab off the deadlock cliff: a finished lot needs an
-    # out-port to leave by, and with a single one of each, a 68-step reentrant
+    # out-port to leave by, and with a single one of each, the fab's reentrant
     # flow across eight tool kinds closes a circular wait at a WIP of about 20.
     if kind == "source":
         ports = [("out", (xa + i, ya)) for i in (1, 2, 3, 4)]
@@ -99,7 +99,7 @@ for (name, kind, ticks, cap), (xi, yi) in zip(FLEET, spread):
         ports = [("in", (xa + 1, ya)), ("in", (xa + 2, ya)),
                  ("out", (xa + 3, ya)), ("out", (xa + 4, ya))]
     MACHINES.append(dict(name=name, kind=kind, process_ticks=ticks, capacity=cap,
-                         ports=ports, **body))
+                         batch=kind == "furnace", ports=ports, **body))
 
 # --- parking spurs ----------------------------------------------------------
 # One cell in each block's free column: enter from the aisle above heading
@@ -203,6 +203,7 @@ out = dict(
     parking=[list(p) for p in PARKING],
     machines=[dict(name=m["name"], kind=m["kind"], x=m["x"], y=m["y"], w=m["w"], h=m["h"],
                    process_ticks=m["process_ticks"], capacity=m["capacity"],
+                   **({"batch": True} if m["batch"] else {}),
                    ports=[dict(kind=k, cell=list(c)) for k, c in m["ports"]])
               for m in MACHINES])
 with open(dest, "w") as f:

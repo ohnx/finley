@@ -57,6 +57,7 @@
       <span><i class="sw port-in"></i>in bay</span>
       <span><i class="sw port-out"></i>out bay</span>
       <span><i class="sw foup"></i>lot on a bay</span>
+      <span><i class="sw tube"></i>lot in a furnace run</span>
       <span><i class="sw heat"></i>congestion</span>
     </div>
     <p class="note" id="selnote">Click a vehicle to follow it. Rails are one-way and vehicles cannot overtake.</p>
@@ -83,7 +84,8 @@
 
     <section id="panel-machines" class="panel" hidden>
       <p class="note">Utilisation is the share of ticks with a lot in process.
-        Queue counts lots waiting on in-ports plus lots in process.</p>
+        Queue counts lots waiting on in-ports, waiting for a furnace batch,
+        or in process.</p>
       <ul id="machines" class="rows"></ul>
     </section>
 

@@ -50,7 +50,8 @@ a fab picker, and a policy selector. Both pickers rebuild the world, so two
 policies or two layouts can be compared by eye.
 
 Two fabs ship. **fab** is the default: 31×17, 20 tools across seven kinds, 30
-vehicles, and a 68-move recipe — the one the game is actually about. **demo
+vehicles, a 69-move recipe and two batch furnaces — the one the game is
+actually about. **demo
 loop** is the original 9-tool map, kept because it is small enough to follow a
 single vehicle around and because most of the invariants were found on it.
 
@@ -80,9 +81,10 @@ Four tabs alongside:
 - **Lots** — every lot in the fab with its recipe progress, what tool kind it
   needs next, and where it is. Click one to follow it: it stays ringed on the
   map as it moves, on whichever tab you are on. A lot inside a tool is either
-  *processing* or *done, no free out-port* — the second is a finished lot that
-  cannot leave, which stalls the tool behind it, so it is called out rather than
-  lumped in with work in progress.
+  *processing*, *waiting for a batch* (inside a furnace, for its boat to
+  launch), or *done, no free out-port* — the last is a finished lot that
+  cannot leave, which stalls the tool behind it, so it is called out rather
+  than lumped in with work in progress.
 - **OHTs** — every vehicle, what each is doing, what it carries and where
   it is headed. Click one to draw its planned route, which is how a congestion
   detour becomes visible. Hovering a vehicle on the map shows the same. A lot
@@ -91,8 +93,11 @@ Four tabs alongside:
 - **Tools** — utilisation (share of ticks with a lot in process) and queue
   depth per machine. The source shows "—": nothing is ever *in process* there,
   so a percentage would read 100% and mean nothing. This is the fastest way to
-  find the bottleneck — on the fab map litho sits near 80% while implant sits
-  near 15%.
+  find the bottleneck — on the fab map the furnaces run above 90% and litho
+  near 70%, while implant sits near 15%. A furnace also says how full its
+  running tube and its next boat are, and when a part-full boat will launch;
+  on the map the same thing is two rows of slots on the tool, rust for lots in
+  the tube and FOUP boxes for lots waiting to go in.
 - **Stats** — the cycle-time distribution as a histogram with p50 and p95
   marked, because two policies can agree on the mean and disagree completely on
   the tail, plus the throughput counters. The histogram spans the observed
@@ -200,6 +205,12 @@ profiles swap the active weights when a trigger fires (`backlog_above`,
 scripting language. `always` is the fallback and is sorted last so it cannot
 shadow the conditional profiles.
 
+A tool with `"batch": true` in the map is a batch tool, and its `capacity` is
+the size of its boat: lots go in together, run together and come out together.
+How long a part-full boat waits for company before launching anyway is the
+policy's `batch.max_wait`, in ticks — a scheduling decision, not a property of
+the hardware.
+
 ## Findings
 
 **Parking must be on spurs.** The first demo map put parking cells directly on
@@ -235,7 +246,7 @@ unchanged. Every large swing is a collapse (`idle.mode = StayPut` completes
 nothing) or a setting that wedges a seed, not a tuning gain; the real effects
 are `dest_congestion = 0` costing 5% and two route weights worth 2-3% each.
 Transport-limiting the fab at 18 vehicles does not wake them up either. The
-structural reason is that every lot needs the same 68 moves on a symmetric grid,
+structural reason is that every lot needs the same moves on a symmetric grid,
 so dispatch cannot change how much transport work exists, only how much *empty*
 travel is spent reaching it — and `travel_to_pickup` is exactly that term, which
 is why it is the one that matters and why it matters as a cliff. What the other
@@ -254,12 +265,26 @@ and 22.6 candidates per planning call**, with litho and the fleet both around
 71% busy. `DESIGN.md` has the full comparison.
 
 **The WIP cap is a cliff, not a slope.** At 30 vehicles the fab runs clean for
-a million ticks on twelve seeds at caps 28 through 34, and wedges permanently at
-36 — on one seed in six, at tick 13,294, during the fill transient. Nothing
+a million ticks on twelve seeds at caps 28 through 36, and at 40 wedges
+permanently on five seeds in 48, mostly during the fill transient. Nothing
 degrades on the way there; throughput rises with the cap right up to the edge.
 `wip_cap` ships at **32**, below the edge rather than at the throughput
 maximum, and `tests/integration.rs` runs six seeds through the fill transient so
 a retune cannot quietly land back on the cliff.
+
+**The batch furnace works, and its timer is a cost rather than a trade.** The
+first version only let lots into an empty tube, and wedged the fab at a WIP of
+20: the recipe had a furnace step straight after a furnace step, so the two
+furnaces ended up each waiting for the other to take its finished lots. Letting
+lots into the tool during a run (a real furnace's internal stocker) and a clean
+between those two steps (standard practice before a furnace) fixed it, and
+moved the cliff up rather than down. Batching costs about 5% throughput against
+a furnace that took lots one at a time. Sweeping the launch timer fills boats
+from 1.9 to 3.9 lots and costs throughput every step of the way: lots that
+arrive during a run fill the next boat whatever the timer says, and a lot that
+misses one boat usually finds the other furnace, so waiting only ever idles a
+free tube. A dispatch weight to steer lots toward the fuller boat was built,
+swept and removed for moving nothing.
 
 **Dispatch cost most of the tick, and did not have to.** On the fab map the
 simulation ran at 13.8k ticks/second, 88% of it inside `dispatch::plan`, which
@@ -289,7 +314,7 @@ that fail rather than going quiet.
 - Tools have separate input and output ports. Real tools mostly have two to
   four *bidirectional* load ports and the FOUP stays on the one it arrived at.
   Modelling that would change where backpressure shows up.
-- The fab recipe is one 68-step flow with no batching, no changeover penalty,
+- The fab recipe is one 69-step flow with batching but no changeover penalty,
   no queue-time windows and no rework. Those are the mechanics still to land;
   see `DESIGN.md`.
 

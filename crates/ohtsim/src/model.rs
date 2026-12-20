@@ -51,9 +51,22 @@ pub struct Machine {
     pub process_ticks: u32,
     /// How many lots may be in process at once.
     pub capacity: usize,
+    /// A batch tool runs up to `capacity` lots as one load: they go in
+    /// together, run together and come out together, and the tube takes no
+    /// new load until the last of them is out. A diffusion furnace's boat is
+    /// the real thing. How long a part-full boat waits for company before it
+    /// launches anyway is a policy decision (`BatchPolicy::max_wait`), because
+    /// it trades furnace capacity against lots sitting idle.
+    pub batch: bool,
     pub ports: Vec<Port>,
     /// (lot, ticks remaining)
     pub in_process: Vec<(LotId, u32)>,
+    /// Batch tools only: lots taken in for the next boat, waiting for it to
+    /// launch.
+    pub staged: Vec<LotId>,
+    /// Batch tools only: when the oldest lot in `staged` was taken in. The
+    /// launch timer runs from here.
+    pub boat_opened: u64,
     /// Ticks spent with no work available, cumulative. Reported as a metric.
     pub idle_ticks: u64,
     /// Exponentially-weighted recent idleness in [0,1]. This is what dispatch
@@ -80,14 +93,15 @@ impl Machine {
             .map(|(i, _)| i)
     }
 
-    /// Lots waiting at input ports plus lots in process. The queue-depth signal.
+    /// Lots waiting at input ports, waiting for a boat, or in process. The
+    /// queue-depth signal.
     pub fn load(&self) -> usize {
         let waiting = self
             .ports
             .iter()
             .filter(|p| p.kind == PortKind::Input && p.lot.is_some())
             .count();
-        waiting + self.in_process.len()
+        waiting + self.staged.len() + self.in_process.len()
     }
 
     pub fn is_source(&self) -> bool {
@@ -112,6 +126,8 @@ pub enum LotState {
     /// Sitting on a port, waiting to be collected or consumed.
     AtPort(MachineId, PortId),
     InTransit(VehicleId),
+    /// Inside a batch tool, waiting for its boat to launch.
+    Staged(MachineId),
     Processing(MachineId),
     Done,
 }

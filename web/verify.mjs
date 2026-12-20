@@ -27,7 +27,7 @@ const CASES = [
     want: { created: 170, completed: 156, p95: 2249, stuck: 0 } },
   { name: "fab/default", map: "maps/fab.json",
     scenario: "scenarios/fab.json", policy: "default", ticks: 60000,
-    want: { created: 161, completed: 131, p95: 12335, stuck: 0 } },
+    want: { created: 151, completed: 120, p95: 13186, stuck: 0 } },
 ];
 
 const M = { TICK: 0, CREATED: 1, COMPLETED: 2, THROUGHPUT: 3, MEAN_CYCLE: 4,

@@ -319,15 +319,15 @@ fn the_shipped_maps_validate() {
 
 /// The fab's WIP cap has to hold across job streams, not just the shipped seed.
 ///
-/// The cap is a cliff, not a slope. At 36 the fab ran clean for a million ticks
-/// on five seeds out of six and wedged permanently on the sixth -- at tick
-/// 13,294, during the fill transient, which is when the reentrant flow is most
-/// able to close a circular port dependency. A cap tuned on one seed is a cap
-/// tuned on one coin flip, so this runs several and covers the transient.
+/// The cap is a cliff, not a slope. At 40 the fab runs clean on most seeds and
+/// wedges permanently on about one in ten, mostly during the fill transient,
+/// which is when the reentrant flow is most able to close a circular port
+/// dependency. A cap tuned on one seed is a cap tuned on one coin flip, so this
+/// runs several and covers the transient.
 #[test]
 fn the_fab_cap_survives_its_fill_transient() {
-    // Comfortably past the fill: the fab reaches its cap around 5k and the
-    // known failure lands at 13k.
+    // Comfortably past the fill: the fab reaches its cap around 5k, and the
+    // early failures at a cap of 40 land by 17k.
     const HORIZON: u64 = 40_000;
 
     for i in 0..6u64 {
@@ -395,5 +395,68 @@ fn the_fab_gives_dispatch_a_real_choice() {
         choice_pct > 10.0,
         "leftover work and free vehicles coincide on only {choice_pct:.1}% of \
          ticks; the fab measures 15.3% and the demo map 2.4%"
+    );
+}
+
+/// A furnace runs whole boats: lots go into the tube together and come out
+/// together, it never holds more than one boat in the tube and one waiting,
+/// and a part-full boat never sits in front of an empty tube past its timer.
+#[test]
+fn the_furnace_runs_whole_boats() {
+    let (map, scen, pol) = fixtures_of(FAB, "default");
+    let max_wait = pol.batch.max_wait as u64;
+    let mut w = World::new(map, scen, pol);
+    let furnaces: Vec<usize> = w
+        .machines
+        .iter()
+        .filter(|m| m.batch)
+        .map(|m| m.id)
+        .collect();
+    assert!(!furnaces.is_empty(), "the fab map has no batch tools");
+
+    for _ in 0..60_000 {
+        w.tick();
+        let now = w.tick_count;
+        for &f in &furnaces {
+            let m = &w.machines[f];
+            assert!(m.in_process.len() <= m.capacity && m.staged.len() <= m.capacity);
+            // Launched together, so every lot in the tube has the same time
+            // left -- including zero, for a run that has finished but cannot
+            // get all its lots out.
+            let left: Vec<u32> = m.in_process.iter().map(|&(_, t)| t).collect();
+            assert!(
+                left.windows(2).all(|p| p[0] == p[1]),
+                "{} at tick {now}: tube holds lots at different points {left:?}",
+                m.name
+            );
+            if m.in_process.is_empty() && !m.staged.is_empty() {
+                assert!(
+                    now - m.boat_opened < max_wait,
+                    "{} at tick {now}: a boat of {} sat at an empty tube past its timer",
+                    m.name,
+                    m.staged.len()
+                );
+            }
+        }
+    }
+    let fill = w.metrics.mean_boat_fill();
+    assert!(fill > 1.2, "boats are not batching: mean fill {fill:.2}");
+}
+
+/// The launch timer is the policy's lever on the furnace, so it has to move
+/// the thing it claims to trade: a longer wait buys fuller boats.
+#[test]
+fn a_longer_boat_timer_fills_boats() {
+    let fill = |max_wait: u32| {
+        let (map, scen, mut pol) = fixtures_of(FAB, "default");
+        pol.batch.max_wait = max_wait;
+        let mut w = World::new(map, scen, pol);
+        w.run(60_000);
+        w.metrics.mean_boat_fill()
+    };
+    let (greedy, patient) = (fill(0), fill(480));
+    assert!(
+        patient > greedy + 0.5,
+        "waiting 480 ticks filled boats to {patient:.2}, launching at once to {greedy:.2}"
     );
 }

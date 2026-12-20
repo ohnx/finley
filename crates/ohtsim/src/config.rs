@@ -9,7 +9,7 @@ use crate::geom::{CellId, Grid};
 use crate::json::{parse, Json};
 use crate::model::{Machine, Port, PortKind};
 use crate::policy::{
-    DispatchWeights, IdleMode, IdlePolicy, Kinematics, Policy, Profile, RouteWeights, Trigger,
+    BatchPolicy, DispatchWeights, IdleMode, IdlePolicy, Kinematics, Policy, Profile, RouteWeights, Trigger,
 };
 
 #[derive(Clone, Debug)]
@@ -144,8 +144,11 @@ pub fn load_map(src: &str) -> Result<MapConfig, String> {
             h: m.usize_at("h").unwrap_or(1),
             process_ticks: m.u32_at("process_ticks").unwrap_or(60),
             capacity: m.usize_at("capacity").unwrap_or(1),
+            batch: m.get("batch").and_then(|b| b.bool()).unwrap_or(false),
             ports,
             in_process: Vec::new(),
+            staged: Vec::new(),
+            boat_opened: 0,
             idle_ticks: 0,
             starvation: 0.0,
         });
@@ -268,6 +271,12 @@ pub fn load_policy(src: &str) -> Result<Policy, String> {
         p.idle = IdlePolicy {
             mode,
             dwell_before_move: i.u32_at("dwell_before_move").unwrap_or(5),
+        };
+    }
+    if let Some(b) = j.get("batch") {
+        let d = BatchPolicy::default();
+        p.batch = BatchPolicy {
+            max_wait: b.u32_at("max_wait").unwrap_or(d.max_wait),
         };
     }
     if let Some(arr) = j.get("profiles").and_then(|v| v.arr()) {

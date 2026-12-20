@@ -54,9 +54,16 @@ fn run(policy: &Policy, ticks: u64, seed: u64) -> Run {
     }
 }
 
-/// Mean of `f` across seeds, plus the half-range, as a noise yardstick.
+/// Mean of `f` across seeds, plus the half-range, as a noise yardstick. The
+/// seeds are independent runs, so they go one to a thread.
 fn measure(policy: &Policy, ticks: u64, seeds: &[u64]) -> (Run, f64) {
-    let runs: Vec<Run> = seeds.iter().map(|&s| run(policy, ticks, s)).collect();
+    let runs: Vec<Run> = std::thread::scope(|s| {
+        let handles: Vec<_> = seeds
+            .iter()
+            .map(|&seed| s.spawn(move || run(policy, ticks, seed)))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let n = runs.len() as f64;
     let mean = Run {
         throughput: runs.iter().map(|r| r.throughput).sum::<f64>() / n,
@@ -98,6 +105,7 @@ fn knobs() -> Vec<Knob> {
         ("dispatch.steps_remaining", scale(&[-4.0, -1.0, 0.0, 1.0, 4.0], |p, v| p.profiles[0].dispatch.steps_remaining = v)),
         ("route.curve", scale(&[0.0, 1.0, 2.0, 4.0, 8.0], |p, v| p.profiles[0].route.curve = v)),
         ("route.congestion", scale(&[0.0, 1.0, 3.0, 8.0, 24.0], |p, v| p.profiles[0].route.congestion = v)),
+        ("batch.max_wait", scale(&[0.0, 60.0, 120.0, 240.0, 480.0, 960.0], |p, v| p.batch.max_wait = v as u32)),
         ("congestion_decay", scale(&[0.8, 0.95, 0.98, 0.995], |p, v| p.congestion_decay = v)),
         ("idle.dwell_before_move", scale(&[0.0, 5.0, 20.0, 100.0], |p, v| p.idle.dwell_before_move = v as u32)),
         (
