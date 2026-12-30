@@ -504,6 +504,10 @@ throughput maximum. And `tests/integration.rs` runs six seeds through the fill
 transient, because that is the window where the failure lives and it is cheap to
 cover.
 
+The margin belongs to the shipped fleet and the shipped policy, not to the cap.
+With 14 vehicles the default wedges one seed in twelve at 36, and three
+dispatch settings wedge it at 32 — see "At 14 vehicles the weights matter".
+
 ### Making dispatch affordable
 
 The fab map ran at 13.8k ticks/second, and profiling said 88% of the tick was
@@ -623,28 +627,30 @@ one seed of three hitting the WIP cliff. Past the transient and below the cliff
 the noise floor is **±0.01**, which makes small effects readable for the first
 time. Read the deadlock column before the throughput column.
 
-Throughput swing across each knob's whole range, at three fleet sizes:
+Throughput swing across each knob's whole range, at four fleet sizes:
 
-| knob | 18 veh | 22 veh | 30 veh | 30 + boats | |
-|---|---|---|---|---|---|
-| `idle.mode` | 0.81 | 2.43 | 2.52 | 2.39 | `StayPut`; completes *nothing* at 22 and 30 |
-| `dispatch.travel_to_pickup` | 0.84 | 0.96 | 1.05 | 1.33 | all of it at 0, which also wedges seeds |
-| `dispatch.dest_congestion` | 0.12 | 0.81 | 0.12 | 0.12 | the 22-vehicle figure is one wedged seed, not a slope |
-| `dispatch.steps_remaining` | 0.08 | 0.04 | 0.86 | 0.03 | ditto at 30, at −4 |
-| `route.curve` | 0.05 | 0.07 | 0.08 | 0.08 | monotonic; lower is better |
-| `route.congestion` | 0.05 | 0.05 | 0.07 | 0.06 | monotonic; *higher* is better |
-| `dispatch.dest_queue` | 0.06 | 0.05 | 0.04 | 0.04 | only 64 hurts |
-| `dispatch.lot_wait` | 0.04 | 0.01 | 0.01 | 0.02 | |
-| `dispatch.dest_starvation` | 0.03 | 0.01 | 0.02 | 0.02 | |
-| `dispatch.lot_priority` | 0.02 | 0.01 | 0.01 | 0.01 | |
-| `congestion_decay` | 0.00 | 0.01 | 0.01 | 0.00 | |
-| `idle.dwell_before_move` | 0.00 | 0.00 | 0.00 | 0.00 | see below |
-| `batch.max_wait` | | | | 0.10 | all of it a loss; see "The batch furnace" |
+| knob | 18 veh | 22 veh | 30 veh | 30 + boats | 14 + boats | |
+|---|---|---|---|---|---|---|
+| `idle.mode` | 0.81 | 2.43 | 2.52 | 2.39 | 0.01 | `StayPut`; completes *nothing* at 22 and 30 |
+| `dispatch.travel_to_pickup` | 0.84 | 0.96 | 1.05 | 1.33 | 1.16 | all of it at 0, which also wedges seeds |
+| `dispatch.dest_congestion` | 0.12 | 0.81 | 0.12 | 0.12 | 1.13 | one wedged seed at 22; at 14, 4 and 16 wedge two of four |
+| `dispatch.steps_remaining` | 0.08 | 0.04 | 0.86 | 0.03 | 1.74 | −4 wedged a seed at 30 before boats, and all four at 14 |
+| `route.curve` | 0.05 | 0.07 | 0.08 | 0.08 | 0.05 | monotonic; lower is better |
+| `route.congestion` | 0.05 | 0.05 | 0.07 | 0.06 | 0.03 | monotonic; *higher* is better |
+| `dispatch.dest_queue` | 0.06 | 0.05 | 0.04 | 0.04 | 0.15 | only 64 hurts |
+| `dispatch.lot_wait` | 0.04 | 0.01 | 0.01 | 0.02 | 0.19 | |
+| `dispatch.dest_starvation` | 0.03 | 0.01 | 0.02 | 0.02 | 0.06 | |
+| `dispatch.lot_priority` | 0.02 | 0.01 | 0.01 | 0.01 | 0.02 | |
+| `congestion_decay` | 0.00 | 0.01 | 0.01 | 0.00 | 0.01 | |
+| `idle.dwell_before_move` | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | see below |
+| `batch.max_wait` | | | | 0.10 | 0.08 | all of it a loss; see "The batch furnace" |
 
 Every large number is a collapse or a deadlock, not a tuning gain. Strip those
-out and the whole configuration space is worth **5%**: `dest_congestion = 0`
-costs 5% at every fleet size, `dest_queue = 64` and `route.curve = 8` cost 2-3%
-each, and nothing else clears twice the noise.
+out and, from 18 vehicles up, the whole configuration space is worth **5%**:
+`dest_congestion = 0` costs 5% at every one of those fleet sizes,
+`dest_queue = 64` and `route.curve = 8` cost 2-3% each, and nothing else clears
+twice the noise. The 14-vehicle column is different, and has its own section
+below.
 
 The last column is the same sweep after the batch furnace landed — 400 000
 ticks, four seeds, the 69-move recipe, baseline 2.39 — run to see whether
@@ -654,27 +660,73 @@ effect, which is small and one-sided: favouring lots early in the flow (−1,
 −4) costs about 1%, favouring nearly-finished ones does nothing. `dest_queue`,
 the knob batching was supposed to wake up, moved exactly as little as before.
 
-### Why: the transport problem is nearly convex
+### Is it the regime?
 
 The obvious suspicion was the operating regime — at 30 vehicles the WIP cap sets
 the rate, so dispatch order cannot argue with it. `src/bin/fleet.rs` finds where
 transport binds instead, and sweeping at 18 vehicles changes nothing: the
-ranges there are if anything *smaller*. So the flatness is not the map, and not
-the regime.
+ranges there are if anything *smaller*. So the flatness is not the map.
 
-One caveat on that. 18 was chosen when utilisation counted any moving vehicle
-as busy, which read 97.6% there. Counted as time on a job, it is 88%, and the
-fleet only saturates nearer 14 (97%, and 98% at 10). Throughput at 18 is still
-9% below the shipped fleet's, so transport does bind there, just not
-completely. A sweep at 14 has not been run.
+Whether it is the regime took a second look. 18 was chosen when utilisation
+counted any moving vehicle as busy, which read 97.6% there. Counted as time on
+a job, it is 88%, and the fleet only saturates nearer 14 (97%, and 98% at 10).
+At 14 the weights do finally move the fab — see the next section — but only
+downward.
+
+### At 14 vehicles the weights matter, as ways to lose
+
+The same sweep with the fleet cut to 14 — 400 000 ticks, four seeds, batching
+on. Baseline 2.05 lots per 1000 ticks with the fleet on a job 97.6% of the
+time, and a seed-to-seed spread under ±0.005, the tightest of any sweep here.
+
+**Three knobs can now deadlock the fab at the shipped cap.**
+`steps_remaining = −4` wedges all four seeds, `travel_to_pickup = 0` three, and
+`dest_congestion` at 4 and at 16 two each. In all eight wedges inspected, no
+vehicle is holding a lot, and the two dumped in full show the circular wait
+from "The deadlock that actually happened", between deposition and CMP:
+deposition's out-ports full of CMP-bound lots, CMP's full of deposition-bound
+ones, every in-port taken. Three of the eight die in the fill transient,
+between ticks 15,000 and 18,000; the rest last until 35,000 to 158,000. The
+default policy itself is clean at 14 vehicles and cap 32 on twelve seeds, but
+wedges one seed in twelve at 36, so 32 is one step from the edge here. With
+transport this tight, a finished lot waits longer on its out-port for a
+vehicle, the ports run fuller, and a dispatch order that neglects part of the
+flow tips it over — at −4 the dump shows lots bound for test, finished and
+stuck inside deposition tools behind out-ports full of CMP traffic. In the
+30-vehicle sweep with boats, `steps_remaining = −4` and `dest_congestion` at 4
+and 16 never wedged. So near the cliff, the weights are a deadlock-safety decision, not just a
+throughput one, and the cap that is safe depends on the policy as well as the
+fleet.
+
+**Without the wedges, the weights are worth about twice as much — all of it
+downside.** `steps_remaining = 4` costs 10%, `lot_wait = 4` 9%,
+`dest_queue = 64` and `dest_congestion = 0` 7% each, `dest_congestion = 2` and
+`steps_remaining = ±1` about 4%, `batch.max_wait = 960` 4%. The best any setting
+does is +1% (`travel_to_pickup = 2`, `dest_congestion = 0.5`). The default sits
+within 1% of the best value of every knob. `idle.mode = StayPut`, a collapse at
+22 and 30, costs 0.5% here: a fleet on a job 97.6% of the time is almost never
+idle, so the idle policy rarely gets a say.
+
+**And throughput cannot be traded against cycle time.** In every row of this
+sweep and the 30-vehicle one that did not wedge — 120 of them — throughput
+times mean cycle time comes out between 29.6 and 30.2 lots. That is Little's
+law with the WIP cap binding: average WIP is pinned near the cap, so a policy
+that raises throughput lowers mean cycle time by the same factor, and the two
+are one number. The tradeoff the shipped presets are supposed to show cannot
+be between them. It has to be on another axis — the tail against the mean, hot
+lots against the rest, or yield once queue-time windows exist.
+
+### Why: the transport problem is nearly convex
 
 The structural reason is that every lot needs the same moves on a symmetric
 grid, so dispatch cannot change how much transport work exists — only how much
 *empty* travel is spent getting to it. `travel_to_pickup` is precisely the term
 that controls empty travel, which is why it is the one term that matters, and
 why it matters as a cliff: ignore distance and throughput drops 40%; respect it
-at all and everything from 0.5 upward is identical. There is nothing left for a
-second criterion to express.
+at all and, from 18 vehicles up, everything from 0.5 upward is identical. There
+is nothing left for a second criterion to express. With the fleet saturated at
+14, the other criteria can lose — by reordering work so that part of the flow
+waits — but not one of them finds anything to gain.
 
 What would give the other criteria something to say is **heterogeneity** — a
 reason to prefer one lot or one destination over another:
@@ -817,7 +869,9 @@ UI; it just is not a decision dispatch gets to make.
    measured by something they can actually move. Throughput cannot see them.
    Then **retune the shipped policies so they show a tradeoff**: on the demo map
    `default` beats `starvation_biased` on throughput, tail and backlog at once,
-   so the two presets illustrate no choice at all.
+   so the two presets illustrate no choice at all. Not a tradeoff between
+   throughput and mean cycle time, though: with the WIP cap binding, Little's
+   law makes those one number (see "At 14 vehicles the weights matter").
 3. **The four fab mechanics in the spec**, each meant to turn a scheduling
    question into a real one:
    - ~~batch furnace — hold N lots, run when full or when a timer expires, so
