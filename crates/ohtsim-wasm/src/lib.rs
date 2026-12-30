@@ -40,7 +40,7 @@ fn set_error(msg: String) {
 
 /// Number of `f64` slots in the metrics block built in `Sim::refresh`. Keep in
 /// sync with that block and with `M` in `web/app.js`, which reads it by index.
-pub const METRIC_COUNT: usize = 17;
+pub const METRIC_COUNT: usize = 18;
 
 /// Where a lot currently sits. `LOT_AT_PORT` carries a machine and a port in
 /// `lot_a`/`lot_b`; the others carry a machine or a vehicle in `lot_a`.
@@ -138,7 +138,7 @@ impl Sim {
         }
 
         let m = &self.world.metrics;
-        let busy = self.world.vehicles.iter().filter(|v| !v.is_idle()).count();
+        let busy = self.world.vehicles.iter().filter(|v| v.has_job()).count();
         let pending = self.world.pending.len();
         let wip = self.lots.id.len();
         let cap = self.world.scenario.wip_cap;
@@ -161,6 +161,7 @@ impl Sim {
             cap as f64,                    // WIP_CAP
             m.arrivals_deferred as f64,    // DEFERRED
             m.mean_boat_fill(),            // BOAT_FILL
+            m.reposition_share(),          // REPOSITION
         ];
     }
 

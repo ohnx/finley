@@ -249,7 +249,7 @@ Over 20 000 ticks, after the fix:
 | arrivals deferred | 23 | 30 |
 | completed | 164 | 156 |
 | p95 cycle | 2210 | 2249 |
-| utilisation | 97% | 98% |
+| fleet on a job | 94% | 96% |
 | mean backlog | 2.89 | 3.35 |
 | deadlocks | 0 | 0 |
 | resource deadlocks | 0 | 0 |
@@ -258,20 +258,20 @@ Over 20 000 ticks, after the fix:
 **This invalidates the design claim the old table supported.** The previous
 numbers showed near-identical throughput with very different tails, and the
 conclusion drawn was "that tradeoff is the game." That tradeoff was partly an
-artifact of the prepositioning bug. `starvation_biased` now *dominates*
-`default` on every axis — throughput, tail latency, utilisation, backlog — so
-the two shipped policies no longer demonstrate a tradeoff at all. One is simply
-better.
+artifact of the prepositioning bug. Once it was fixed, one policy came out
+ahead on throughput, tail latency and backlog together. Which one has since
+flipped — when this section was first written it was `starvation_biased`; now
+it is `default`, as above, and over 200 000 ticks too — but either way the two
+shipped policies demonstrate no tradeoff. One is simply better.
 
-Both are still source-limited: the scenario offers ~240 lots over 20 000 ticks
-and neither creates that many, because backpressure at the source throttles
-arrivals. So `default` is not hitting a physical ceiling, it is just leaving
-the fleet idle 68% of the time.
+Both are transport-limited: the fleet spends 94–96% of its time on a job, and
+the arrivals the scenario offers beyond that are deferred at the WIP cap rather
+than released. `starvation_biased` keeps its vehicles slightly busier and gets
+less out of them.
 
 Making the tradeoff visible again is now the most interesting open question,
 and it is a game-design question rather than a bug: it probably means tuning
-the shipped weight sets so each wins on a different axis, and raising the
-arrival rate until the fleet is the binding constraint rather than the source.
+the shipped weight sets so each wins on a different axis.
 
 ## Known rough edges
 
@@ -285,10 +285,18 @@ arrival rate until the fleet is the binding constraint rather than the source.
   vehicle-ticks of blocking per 20k under `default`, and 136 afterwards. The
   remainder is the single tick between finishing a job and deciding where next.
 
-  One consequence to keep in mind: utilisation counts any vehicle that is not
-  parked, so circulating registers as busy. The default policy's figure rose
-  from 32% to 49% without any more transport being done. If that number starts
-  carrying weight, it should count only vehicles on a job.
+- ~~Utilisation counted circulating as busy.~~ It counted every vehicle that
+  was not parked, so circulating, driving to a spur, prepositioning, and even
+  sitting on a spur waiting out the dwell timer all read as work: the default
+  policy's figure rose from 32% to 49% here without any more transport being
+  done, and on the fab it read 67.5% for a fleet that was on a job 50.0% of the
+  time. It now counts only vehicles on a job, from assignment until the lot is
+  down (`Vehicle::has_job`), and driving with no job is reported beside it as
+  repositioning. That is also the figure that matches dispatch's own count of
+  assignable vehicles — on the fab, 14.6 of 30 free means about half on a job,
+  which the old 71% could not be squared with. Utilisation figures in the
+  historical sections — porting, the spur bug — predate the change and used the
+  old count.
 - ~~No resource-deadlock detector.~~ There is one now, and it found a real
   deadlock — see below.
 - ~~No buffers or stockers.~~ Built, measured, and removed: at the shipped cap
@@ -441,9 +449,10 @@ be idle almost always and there would be nothing to watch. What matters for the
 premise is that the ratio is high enough for the fleet to have slack and low
 enough that transport still binds.
 
-**Where it lands.** 30 vehicles, cap 32, arrivals 4.0/1000. Litho and the fleet
-are both busy around 68% and the furnaces 92%, mean cycle time is about 12,450
-ticks (17 hours), and throughput is 2.43 lots per 1000 ticks — about 42 a day.
+**Where it lands.** 30 vehicles, cap 32, arrivals 4.0/1000. Litho is busy
+68% of the time and the furnaces 92%, the fleet is on a job 51% of the time,
+mean cycle time is about 12,450 ticks (17 hours), and throughput is 2.43 lots
+per 1000 ticks — about 42 a day.
 
 And, the point of the exercise, dispatch now has candidates to rank. Measured
 inside `dispatch::plan` over 120,000 ticks, before batching:
@@ -466,14 +475,14 @@ per call moves from 32.1 down to 16.5.
 
 Sweeping the cap over 1 000 000 ticks and twelve seeds, with the batch furnace:
 
-| cap | throughput /1k | p95 cycle | vehicles busy | seeds that wedged |
+| cap | throughput /1k | p95 cycle | fleet on a job | seeds that wedged |
 |---|---|---|---|---|
-| 28 | 2.21 | 12,670 | 61.8% | 0/12 |
-| 30 | 2.32 | 12,903 | 65.1% | 0/12 |
-| **32** | **2.43** | **13,143** | **68.4%** | **0/12** |
-| 34 | 2.53 | 13,417 | 71.3% | 0/12 |
-| 36 | 2.62 | 13,717 | 74.1% | 0/12 |
-| 40 | 2.65 | 14,437 | 77.4% | 5/48 |
+| 28 | 2.21 | 12,670 | 44.8% | 0/12 |
+| 30 | 2.32 | 12,903 | 47.9% | 0/12 |
+| **32** | **2.43** | **13,143** | **50.9%** | **0/12** |
+| 34 | 2.53 | 13,417 | 53.8% | 0/12 |
+| 36 | 2.62 | 13,717 | 56.4% | 0/12 |
+| 40 | 2.65 | 14,437 | 59.6% | 5/48 |
 
 (The 40 row is 200 000 ticks and 48 seeds, as is a check that 32 and 36 stay
 clean on all 48. Throughput is averaged over the seeds that survived; a wedged
@@ -579,8 +588,8 @@ not additive.
 
 ### Why: dispatch has nothing to choose between
 
-At five vehicles the fab is transport-saturated at 97.7% utilisation, and the
-mean number of vehicles available to assign is **0.24**. Both more than one
+At five vehicles the fab is transport-saturated, on a job 95.1% of the time,
+and the mean number of vehicles available to assign is **0.24**. Both more than one
 idle vehicle and more than one pending job — an actual choice — happens on
 **2.3% of ticks**. A weighted scoring function over criteria cannot express
 anything when there is one candidate.
@@ -597,7 +606,7 @@ fleet with slack in it, so there is never a decision worth making.
 **That is what `maps/fab.json` is for.** On it, at 30 vehicles and the shipped
 cap, the mean number of assignable vehicles is **14.60** and dispatch ranks a
 mean of **22.6 candidates** whenever it plans — ten times the demo map, with
-litho and the fleet both busy around 71%. See the table above. The numbers that
+litho around 71% busy and about half the fleet on a job. See the table above. The numbers that
 made the premise fail are the ones the new map was designed against, and there
 is a test asserting them so a scenario edit cannot quietly undo it.
 
@@ -649,9 +658,15 @@ the knob batching was supposed to wake up, moved exactly as little as before.
 
 The obvious suspicion was the operating regime — at 30 vehicles the WIP cap sets
 the rate, so dispatch order cannot argue with it. `src/bin/fleet.rs` finds where
-transport binds instead (18 vehicles: fleet 97.6% busy, litho 64%), and sweeping
-there changes nothing. The ranges at 18 are if anything *smaller*. So the
-flatness is not the map, and not the regime.
+transport binds instead, and sweeping at 18 vehicles changes nothing: the
+ranges there are if anything *smaller*. So the flatness is not the map, and not
+the regime.
+
+One caveat on that. 18 was chosen when utilisation counted any moving vehicle
+as busy, which read 97.6% there. Counted as time on a job, it is 88%, and the
+fleet only saturates nearer 14 (97%, and 98% at 10). Throughput at 18 is still
+9% below the shipped fleet's, so transport does bind there, just not
+completely. A sweep at 14 has not been run.
 
 The structural reason is that every lot needs the same moves on a symmetric
 grid, so dispatch cannot change how much transport work exists — only how much
@@ -688,11 +703,10 @@ rather than "does nothing".
 `idle.dwell_before_move` deserves a note: it is not dead code, it is dead under
 `NearestPark`. A parked vehicle's own spur is always among its targets, so it
 never decides to move and the dwell timer never gates anything, which is why its
-runs come out identical in throughput and cycle time. Vehicle utilisation does
-move with it (67.7% at 0, 75.0% at 100), and that is a measurement wart rather
-than behaviour: a vehicle that has reached its spur stays `Repositioning` until
-its dwell runs out, and the busy count reads that as work. Under `Preposition`
-the timer is live — on the demo map, 8.54 down to 8.48 across the range.
+runs come out identical. (Vehicle utilisation used to move with it, 67.7% at 0
+to 75.0% at 100, because a vehicle sitting out its dwell on a spur counted as
+busy; it no longer does.) Under `Preposition` the timer is live — on the demo
+map, 8.54 down to 8.48 across the range.
 
 ## The batch furnace
 
@@ -802,8 +816,8 @@ UI; it just is not a decision dispatch gets to make.
 2. **Add a hot-lot cycle-time metric**, so `lot_priority` and `lot_wait` are
    measured by something they can actually move. Throughput cannot see them.
    Then **retune the shipped policies so they show a tradeoff**: on the demo map
-   `starvation_biased` dominates `default` on every axis, so the two presets
-   illustrate no choice at all.
+   `default` beats `starvation_biased` on throughput, tail and backlog at once,
+   so the two presets illustrate no choice at all.
 3. **The four fab mechanics in the spec**, each meant to turn a scheduling
    question into a real one:
    - ~~batch furnace — hold N lots, run when full or when a timer expires, so

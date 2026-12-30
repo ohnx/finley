@@ -209,6 +209,20 @@ impl Vehicle {
         self.state == VehState::Idle
     }
 
+    /// On a job: from assignment until the lot is down at its destination.
+    /// This is what vehicle utilisation counts. An idle or repositioning
+    /// vehicle is one dispatch is free to assign, so counting it as busy would
+    /// overstate how much of the fleet is spoken for.
+    pub fn has_job(&self) -> bool {
+        matches!(
+            self.state,
+            VehState::ToPickup(_)
+                | VehState::Loading(_)
+                | VehState::ToDropoff(_)
+                | VehState::Unloading(_)
+        )
+    }
+
     pub fn next_cell(&self) -> Option<CellId> {
         self.route.first().copied()
     }

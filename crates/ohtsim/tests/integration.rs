@@ -279,7 +279,7 @@ fn work_is_spread_across_the_fleet() {
     for _ in 0..40_000 {
         w.tick();
         for (i, v) in w.vehicles.iter().enumerate() {
-            if !v.is_idle() {
+            if v.has_job() {
                 busy[i] += 1;
             }
         }
@@ -493,4 +493,28 @@ fn a_starvation_trigger_lets_go_when_the_tool_is_fed() {
     }
     assert!(on > 0, "metro was never idle for 50 ticks in a row");
     assert!(released > 0, "the trigger fired and never let go");
+}
+
+/// Utilisation is time on a job, so a setting that changes nothing about what
+/// the fleet does must not change it either. Under nearest-spur parking the
+/// dwell timer is such a setting -- a parked vehicle's own spur is always
+/// among its targets -- yet utilisation used to climb from 67.7% to 75.0% as
+/// the timer went from 0 to 100, because a vehicle sitting out its dwell on a
+/// spur counted as busy.
+#[test]
+fn the_dwell_timer_does_not_move_utilisation() {
+    let run = |dwell: u32| {
+        let (m, s, mut p) = fixtures_of(FAB, "default");
+        p.idle.dwell_before_move = dwell;
+        let mut w = World::new(m, s, p);
+        w.run(20_000);
+        w.metrics
+    };
+    let (a, b) = (run(0), run(100));
+    assert_eq!(
+        a.lots_completed, b.lots_completed,
+        "dwell changed behaviour"
+    );
+    assert_eq!(a.vehicle_busy_ticks, b.vehicle_busy_ticks);
+    assert_eq!(a.vehicle_reposition_ticks, b.vehicle_reposition_ticks);
 }

@@ -16,7 +16,10 @@ pub struct Metrics {
     pub cycle_times: Vec<u64>,
     /// Running total of the above, so the mean needs no scan.
     cycle_total: u64,
+    /// Vehicle-ticks spent on a job (`Vehicle::has_job`).
     pub vehicle_busy_ticks: u64,
+    /// Vehicle-ticks spent driving with no job (`World::is_repositioning`).
+    pub vehicle_reposition_ticks: u64,
     pub vehicle_tick_capacity: u64,
     /// Per machine: ticks with nothing in process. Source and sink accrue
     /// none (`Machine::is_virtual`).
@@ -85,11 +88,22 @@ impl Metrics {
         self.lots_completed as f64 * 1000.0 / self.ticks as f64
     }
 
+    /// Share of vehicle time spent on a job.
     pub fn utilisation(&self) -> f64 {
         if self.vehicle_tick_capacity == 0 {
             return 0.0;
         }
         self.vehicle_busy_ticks as f64 / self.vehicle_tick_capacity as f64
+    }
+
+    /// Share of vehicle time spent driving with no job. Not part of
+    /// utilisation: a repositioning vehicle is free to take work. Under
+    /// prepositioning this is a large fraction of the fleet's time.
+    pub fn reposition_share(&self) -> f64 {
+        if self.vehicle_tick_capacity == 0 {
+            return 0.0;
+        }
+        self.vehicle_reposition_ticks as f64 / self.vehicle_tick_capacity as f64
     }
 
     pub fn mean_cycle_time(&self) -> f64 {
@@ -147,8 +161,12 @@ impl Metrics {
             self.p95_cycle_time()
         ));
         s.push_str(&format!(
-            "vehicle utilisation  {:.1}%\n",
+            "vehicle utilisation  {:.1}% on a job\n",
             self.utilisation() * 100.0
+        ));
+        s.push_str(&format!(
+            "repositioning        {:.1}% driving with no job\n",
+            self.reposition_share() * 100.0
         ));
         s.push_str(&format!(
             "mean backlog         {:.2} jobs\n",

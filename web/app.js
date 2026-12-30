@@ -54,7 +54,7 @@ const M = {
   TICK: 0, CREATED: 1, COMPLETED: 2, THROUGHPUT: 3, MEAN_CYCLE: 4, P95: 5,
   UTIL: 6, MEAN_BACKLOG: 7, DEADLOCKS: 8, STUCK: 9, ROTATED: 10,
   BACKLOG_NOW: 11, BUSY_NOW: 12, WIP: 13, WIP_CAP: 14, DEFERRED: 15,
-  BOAT_FILL: 16,
+  BOAT_FILL: 16, REPOSITION: 17,
 };
 
 // Slider stop -> ticks advanced per animation frame. Sub-1 values are
@@ -858,7 +858,7 @@ function renderHistogram(canvas, cycles) {
     `worst ${fmt(max)} ticks${clock}`;
 }
 
-function renderMetrics(m, batching) {
+function renderMetrics(m, batching, fleet) {
   const cap = m[M.WIP_CAP];
   const rows = [
     // WIP first: it is the setting that decides whether the fab runs at all.
@@ -873,9 +873,13 @@ function renderMetrics(m, batching) {
     ["cycle mean", TICK_SECONDS
       ? `${fmt(m[M.MEAN_CYCLE])} ticks · ${dur(m[M.MEAN_CYCLE])}`
       : `${fmt(m[M.MEAN_CYCLE])} ticks`],
-    ["utilisation", `${fmt(m[M.UTIL] * 100, 1)}%`],
+    // Repositioning is not utilisation: a vehicle driving to a spur is one
+    // dispatch can still hand a job to. Shown alongside because under
+    // prepositioning it is a third of the fleet's time.
+    ["fleet on a job", `${fmt(m[M.UTIL] * 100, 1)}%`],
+    ["fleet repositioning", `${fmt(m[M.REPOSITION] * 100, 1)}%`],
     ...(batching ? [["boat fill (mean)", m[M.BOAT_FILL] ? fmt(m[M.BOAT_FILL], 2) : "—"]] : []),
-    ["vehicles busy", fmt(m[M.BUSY_NOW])],
+    ["on a job now", `${fmt(m[M.BUSY_NOW])} of ${fmt(fleet)}`],
     ["backlog now", fmt(m[M.BACKLOG_NOW])],
     ["backlog mean", fmt(m[M.MEAN_BACKLOG], 2)],
     ["stuck recoveries", fmt(m[M.STUCK]), m[M.STUCK] > 0],
@@ -976,7 +980,7 @@ async function main() {
     }
     if (tab === "stats") {
       renderHistogram($("hist"), sim.cycles());
-      renderMetrics(metrics, map.machines.some((m) => m.batch));
+      renderMetrics(metrics, map.machines.some((m) => m.batch), veh.n);
     }
     renderer.draw(sim, sel, boats);
   }

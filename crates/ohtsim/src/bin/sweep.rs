@@ -198,14 +198,14 @@ fn main() {
     let (b, noise) = measure(&base, ticks, &seeds);
     println!("baseline (policies/default.json), {ticks} ticks x {n_seeds} seeds");
     println!(
-        "  throughput {:.2} /1k   p95 {:.0}   mean cycle {:.0}   util {:.1}%",
+        "  throughput {:.2} /1k   p95 {:.0}   mean cycle {:.0}   on a job {:.1}%",
         b.throughput, b.p95, b.mean_cycle, b.util
     );
     println!("  seed-to-seed spread in throughput: +/- {noise:.2}  <- anything smaller is noise\n");
 
     println!(
         "{:<26} {:>8} {:>9} {:>7} {:>8} {:>7} {:>6}",
-        "knob = value", "thru/1k", "vs base", "p95", "cycle", "util%", "dead"
+        "knob = value", "thru/1k", "vs base", "p95", "cycle", "on job", "dead"
     );
     for (name, settings) in knobs() {
         println!("{}", "-".repeat(76));

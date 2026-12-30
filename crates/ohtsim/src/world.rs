@@ -537,11 +537,30 @@ impl World {
         }
     }
 
+    /// Driving with no job: to a spur, to a prepositioning target, or round
+    /// the loop because no spur is free.
+    ///
+    /// Not quite the `Repositioning` state. A vehicle that has reached its
+    /// spur keeps that state while it sits out its dwell, and it is parked,
+    /// not driving. An empty route alone does not say so: a circulating
+    /// vehicle plans one hop at a time, so its route is empty after every
+    /// hop. Being on a spur is what tells the two apart.
+    pub fn is_repositioning(&self, v: &Vehicle) -> bool {
+        v.state == VehState::Repositioning
+            && !(v.route.is_empty() && self.parking.contains(&v.cell))
+    }
+
     fn collect_metrics(&mut self) {
         self.metrics.record_backlog(self.pending.len());
         self.metrics.vehicle_tick_capacity += self.vehicles.len() as u64;
-        let busy = self.vehicles.iter().filter(|v| !v.is_idle()).count();
+        let busy = self.vehicles.iter().filter(|v| v.has_job()).count();
+        let repositioning = self
+            .vehicles
+            .iter()
+            .filter(|v| self.is_repositioning(v))
+            .count();
         self.metrics.vehicle_busy_ticks += busy as u64;
+        self.metrics.vehicle_reposition_ticks += repositioning as u64;
     }
 
     // -----------------------------------------------------------------------
@@ -594,6 +613,7 @@ impl World {
                 VehState::Loading(_) => 2,
                 VehState::ToDropoff(_) => 3,
                 VehState::Unloading(_) => 4,
+                VehState::Repositioning if !self.is_repositioning(v) => 0,
                 VehState::Repositioning => 5,
             });
         }

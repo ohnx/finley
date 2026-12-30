@@ -90,8 +90,8 @@ Four tabs alongside:
   names the vehicle carrying it and a vehicle names its lot, and both are links,
   so following one to the other does not mean hunting through the other tab.
 - **Tools** — utilisation (share of ticks with a lot in process) and queue
-  depth per machine. The source shows "—": nothing is ever *in process* there,
-  so a percentage would read 100% and mean nothing. This is the fastest way to
+  depth per machine. The source and sink show "—": they are bookkeeping rather
+  than tools, so there is no utilisation to report. This is the fastest way to
   find the bottleneck — on the fab map the furnaces run above 90% and litho
   near 70%, while implant sits near 15%. A furnace also says how full its
   running tube and its next boat are, and when a part-full boat will launch;
@@ -99,7 +99,9 @@ Four tabs alongside:
   the tube and FOUP boxes for lots waiting to go in.
 - **Stats** — the cycle-time distribution as a histogram with p50 and p95
   marked, because two policies can agree on the mean and disagree completely on
-  the tail, plus the throughput counters. The histogram spans the observed
+  the tail, plus the throughput counters and the fleet's time split: the share
+  on a job, which is what vehicle utilisation means here, and the share
+  driving with no job, which is not. The histogram spans the observed
   range rather than zero to worst: a fab whose lots all finish between 11k and
   14k ticks would otherwise draw its whole distribution in the last fifth of
   the axis.
@@ -110,7 +112,10 @@ job: a vehicle is **fetching** while it drives empty toward a pickup and
 the 20-tick cycle at either end. (The core calls these `ToPickup` and
 `ToDropoff`. Because `carrying` is true exactly during the dropoff leg, the
 colour already says whether a vehicle is loaded, so the UI does not draw a
-separate cargo marker.)
+separate cargo marker.) **Repositioning** is driving with no job — to a spur,
+to a prepositioning target, or round the loop because no spur is free — and a
+vehicle that has reached its spur reads as **parked** even while it sits out
+its dwell.
 
 Machine footprints sit *under* the track. That is not an overlap bug: rails are
 ceiling-mounted, so they legitimately run over tools, and the sim ignores
@@ -264,8 +269,8 @@ mean of **2.3 candidates**. A weighted scoring function cannot express anything
 with one candidate, so the entire configuration space was inert: ten of twelve
 knobs moved throughput less than the seed-to-seed noise. That is what
 `maps/fab.json` is for. On it the same numbers are **14.6 assignable vehicles
-and 22.6 candidates per planning call**, with litho and the fleet both around
-71% busy. `DESIGN.md` has the full comparison.
+and 22.6 candidates per planning call**, with litho around 71% busy and about
+half the fleet on a job. `DESIGN.md` has the full comparison.
 
 **The WIP cap is a cliff, not a slope.** At 30 vehicles the fab runs clean for
 a million ticks on twelve seeds at caps 28 through 36, and at 40 wedges

@@ -7,9 +7,10 @@
 //! sweep comes back flat there. This finds the fleet sizes where it does bind,
 //! so a sweep can be run somewhere it might mean something.
 //!
-//! Read the two utilisation columns together. Vehicles near 100% with litho
-//! well below it means the fleet is the bottleneck; the two converging means
-//! neither is, and the cap is.
+//! Read the two utilisation columns together. `on job` near 100% with litho
+//! well below it means the fleet is the bottleneck. Well short of 100%, the
+//! fleet has slack and something else sets the rate -- at the shipped size,
+//! the WIP cap.
 //!
 //!   cargo run --release --bin fleet [ticks]
 //!
@@ -33,7 +34,7 @@ fn main() {
     println!("{map_path} + {scen_path}, {ticks} ticks");
     println!(
         "{:>4} {:>8} {:>8} {:>8} {:>8} {:>6}",
-        "veh", "per1k", "p95", "veh%", "litho%", "dead"
+        "veh", "per1k", "p95", "on job", "litho%", "dead"
     );
     for n in [10usize, 14, 18, 22, 26, 30] {
         let map = load_map(&fs::read_to_string(&map_path).unwrap()).unwrap();
